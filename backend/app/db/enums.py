@@ -1,0 +1,108 @@
+"""PostgreSQL enum types. Values match frontend/src/types/domain.ts exactly."""
+
+from enum import StrEnum
+
+from sqlalchemy import Enum as SAEnum
+
+
+class UserRole(StrEnum):
+    OWNER = "OWNER"
+    RECEPTIONIST = "RECEPTIONIST"
+    STAFF = "STAFF"
+
+
+class AppointmentStatus(StrEnum):
+    PENDING = "PENDING"
+    CONFIRMED = "CONFIRMED"
+    COMPLETED = "COMPLETED"
+    CANCELLED = "CANCELLED"
+    NO_SHOW = "NO_SHOW"
+
+
+class BookingSource(StrEnum):
+    AI_CALL = "AI_CALL"
+    RECEPTION = "RECEPTION"
+    ONLINE = "ONLINE"
+    OWNER = "OWNER"
+
+
+class CancellationStatus(StrEnum):
+    OPEN = "OPEN"
+    APPROVED = "APPROVED"
+    RETAINED = "RETAINED"
+
+
+class Plan(StrEnum):
+    FREE = "FREE"
+    PRO = "PRO"
+
+
+class SubscriptionStatus(StrEnum):
+    NONE = "NONE"
+    ACTIVE = "ACTIVE"
+    TRIALING = "TRIALING"
+    PAST_DUE = "PAST_DUE"
+    CANCELED = "CANCELED"
+    INCOMPLETE = "INCOMPLETE"
+
+
+class IntegrationStatus(StrEnum):
+    CONNECTED = "CONNECTED"
+    DISCONNECTED = "DISCONNECTED"
+    ERROR = "ERROR"
+
+
+class NotifyChannel(StrEnum):
+    EMAIL = "EMAIL"
+    WHATSAPP = "WHATSAPP"
+    SMS = "SMS"
+
+
+class DateFormat(StrEnum):
+    MEDIUM = "medium"
+    DMY = "dmy"
+    ISO = "iso"
+
+
+class ActivityKind(StrEnum):
+    BOOKED = "BOOKED"
+    CANCELLED = "CANCELLED"
+    CANCEL_REQUESTED = "CANCEL_REQUESTED"
+    RESCHEDULED = "RESCHEDULED"
+    TRANSFERRED = "TRANSFERRED"
+    ANSWERED = "ANSWERED"
+    CONFIRMED = "CONFIRMED"
+
+
+class ActivityActor(StrEnum):
+    AI = "AI"
+    RECEPTION = "RECEPTION"
+    OWNER = "OWNER"
+    ONLINE = "ONLINE"
+    STAFF = "STAFF"
+    SYSTEM = "SYSTEM"
+
+
+class AfterHoursMode(StrEnum):
+    TAKE_MESSAGE = "TAKE_MESSAGE"
+    BOOK_ONLY = "BOOK_ONLY"
+
+
+def _pg_enum(cls: type[StrEnum], name: str) -> SAEnum:
+    # Store the enum *values* (e.g. 'medium'), not the Python member names.
+    return SAEnum(cls, name=name, values_callable=lambda e: [m.value for m in e])
+
+
+# One shared type object per PG enum, so a type used by several tables is defined once.
+user_role = _pg_enum(UserRole, "user_role")
+appointment_status = _pg_enum(AppointmentStatus, "appointment_status")
+booking_source = _pg_enum(BookingSource, "booking_source")
+cancellation_status = _pg_enum(CancellationStatus, "cancellation_status")
+plan = _pg_enum(Plan, "plan")
+subscription_status = _pg_enum(SubscriptionStatus, "subscription_status")
+integration_status = _pg_enum(IntegrationStatus, "integration_status")
+notify_channel = _pg_enum(NotifyChannel, "notify_channel")
+date_format = _pg_enum(DateFormat, "date_format")
+activity_kind = _pg_enum(ActivityKind, "activity_kind")
+activity_actor = _pg_enum(ActivityActor, "activity_actor")
+after_hours_mode = _pg_enum(AfterHoursMode, "after_hours_mode")
