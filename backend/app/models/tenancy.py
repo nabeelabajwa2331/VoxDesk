@@ -13,7 +13,12 @@ from app.db.enums import DateFormat, NotifyChannel
 
 
 class Business(UUIDPk, Timestamps, Base):
-    """A tenant. `plan` lives in `subscriptions`, `receptionistActive` in `receptionist_configs`."""
+    """A tenant. `plan` lives in `subscriptions`, `receptionistActive` in `receptionist_configs`.
+
+    Deleting a business is deliberately blocked while it has customers, staff, services or
+    appointments (their foreign keys have no ON DELETE CASCADE). Business records are never
+    removed by an ordinary request; closing an account must be an explicit purge job.
+    """
 
     __tablename__ = "businesses"
 
@@ -43,7 +48,9 @@ class Business(UUIDPk, Timestamps, Base):
         back_populates="business", cascade="all, delete-orphan", order_by="BusinessHours.weekday"
     )
 
+    # trg_businesses_time_zone_* (migration 0003) also rejects unknown time zones.
     __table_args__ = (
+        CheckConstraint(r"name ~ '\S'", name="name_not_blank"),
         CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency_iso"),
         CheckConstraint("default_country ~ '^[A-Z]{2}$'", name="default_country_iso"),
         CheckConstraint("cancel_notice_hours IS NULL OR cancel_notice_hours >= 0", name="cancel_notice_hours_nonneg"),

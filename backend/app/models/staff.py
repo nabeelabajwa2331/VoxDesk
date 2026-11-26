@@ -49,7 +49,10 @@ class Staff(UUIDPk, Timestamps, Base):
     )
 
     # Target for composite FKs (child.business_id, child.staff_id) -> staff.
-    __table_args__ = (UniqueConstraint("id", "business_id"),)
+    __table_args__ = (
+        UniqueConstraint("id", "business_id"),
+        CheckConstraint(r"name ~ '\S'", name="name_not_blank"),
+    )
 
 
 class StaffWorkingHours(Base):
@@ -123,12 +126,13 @@ class Service(UUIDPk, Timestamps, Base):
     __table_args__ = (
         UniqueConstraint("id", "business_id"),
         CheckConstraint("duration_min > 0 AND duration_min <= 1440", name="duration_range"),
-        CheckConstraint("price >= 0", name="price_nonneg"),
+        CheckConstraint("price >= 0 AND price <> 'NaN'", name="price_nonneg"),
+        CheckConstraint(r"name ~ '\S'", name="name_not_blank"),
     )
 
 
-# Service names are unique per business, ignoring case.
-Index("uq_services_business_id_lower_name", Service.business_id, func.lower(Service.name), unique=True)
+# Service names are unique per business, ignoring case and surrounding spaces.
+Index("uq_services_business_id_lower_name", Service.business_id, func.lower(func.btrim(Service.name)), unique=True)
 
 
 class StaffService(Base):

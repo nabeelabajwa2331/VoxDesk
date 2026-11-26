@@ -23,4 +23,5 @@ class Customer(UUIDPk, Timestamps, Base):
         UniqueConstraint("business_id", "phone_e164"),
         UniqueConstraint("id", "business_id"),
         CheckConstraint("phone_e164 ~ '^\\+[1-9][0-9]{7,14}$'", name="phone_e164_format"),
+        CheckConstraint(r"name ~ '\S'", name="name_not_blank"),
     )

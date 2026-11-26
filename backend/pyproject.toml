@@ -1,0 +1,9 @@
+[project]
+name = "voxdesk-backend"
+version = "0.1.0"
+# app/db/enums.py uses enum.StrEnum (3.11+).
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

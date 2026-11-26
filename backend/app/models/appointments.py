@@ -5,6 +5,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    CHAR,
     CheckConstraint,
     ForeignKey,
     ForeignKeyConstraint,
@@ -27,7 +28,11 @@ from app.models.staff import Service, Staff
 
 
 class Appointment(UUIDPk, Timestamps, Base):
-    """customer/staff/service names are joined in; `cancelRequested` = an OPEN request exists."""
+    """customer/staff/service names are joined in; `cancelRequested` = an OPEN request exists.
+
+    Triggers (migration 0003) also require the staff member to offer the service when an
+    appointment is created or moved to another staff member or service.
+    """
 
     __tablename__ = "appointments"
 
@@ -56,7 +61,7 @@ class Appointment(UUIDPk, Timestamps, Base):
         ForeignKeyConstraint(["staff_id", "business_id"], ["staff.id", "staff.business_id"]),
         ForeignKeyConstraint(["service_id", "business_id"], ["services.id", "services.business_id"]),
         CheckConstraint("ends_at > starts_at", name="ends_after_starts"),
-        CheckConstraint("price >= 0", name="price_nonneg"),
+        CheckConstraint("price >= 0 AND price <> 'NaN'", name="price_nonneg"),
         CheckConstraint("(status = 'CANCELLED') = (cancelled_at IS NOT NULL)", name="cancelled_at_matches_status"),
         # A staff member can never have two overlapping non-cancelled appointments,
         # whichever channel (AI call, reception, online) books them.
@@ -116,6 +121,9 @@ class IdempotencyKey(CreatedAt, Base):
     key: Mapped[str] = mapped_column(String(100))
     user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     resource_id: Mapped[uuid.UUID]
+    # SHA-256 of the canonical request body (app.db.idempotency.request_fingerprint).
+    # Same key + same hash = replay; same key + different hash = client bug, rejected.
+    request_hash: Mapped[str] = mapped_column(CHAR(64))
 
     __table_args__ = (
         PrimaryKeyConstraint("business_id", "operation", "key"),

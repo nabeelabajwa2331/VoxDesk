@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, MetaData, func, text
+from sqlalchemy import DateTime, FetchedValue, MetaData, func, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
@@ -32,4 +32,8 @@ class CreatedAt:
 
 
 class Timestamps(CreatedAt):
-    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now(), sort_order=101)
+    # Set by the set_updated_at() trigger (migration 0002) on every UPDATE, including raw SQL.
+    # FetchedValue tells the ORM to reload it after a flush instead of computing it itself.
+    updated_at: Mapped[datetime] = mapped_column(
+        server_default=func.now(), server_onupdate=FetchedValue(), sort_order=101
+    )

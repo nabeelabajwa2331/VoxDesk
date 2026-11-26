@@ -1,6 +1,9 @@
 # Dependencies
 node_modules/
 .pnpm-store/
+# The frontend uses pnpm (pnpm-lock.yaml); lockfiles from other package managers drift from it.
+package-lock.json
+yarn.lock
 
 # Build outputs
 dist/
