@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { api, errorMessage, isApiError } from '../../api';
+import { api, errorMessage, isApiError, isUncertain } from '../../api';
 import { invalidate, newIdempotencyKey, useMutation, useQuery } from '../../lib/query';
 import { todayKey } from '../../lib/time';
 import { cn } from '../../lib/cn';
@@ -49,9 +49,18 @@ export function BookingFlow({ onBooked, onViewAppointment }: Props) {
     { invalidates: ['appointments', 'availability', 'customers', 'activity', 'schedule'] },
   );
 
+  // After this the booking may exist. Retrying the same details with the same key is safe.
+  const uncertain = isUncertain(create.error);
+
+  /** A different booking from now on: new key, and forget the previous attempt's error. */
+  const newAttempt = () => {
+    setKey(newIdempotencyKey());
+    create.reset();
+  };
+
   const resetSlot = () => {
     setSlot(null);
-    setKey(newIdempotencyKey());
+    newAttempt();
   };
 
   const index = STEPS.findIndex((s) => s.id === step);
@@ -74,6 +83,8 @@ export function BookingFlow({ onBooked, onViewAppointment }: Props) {
         resetSlot();
         invalidate('availability');
         setStep('time');
+      } else if (isUncertain(e)) {
+        invalidate('appointments', 'availability', 'schedule');
       }
     }
   }
@@ -161,7 +172,7 @@ export function BookingFlow({ onBooked, onViewAppointment }: Props) {
               <div className="flex flex-col gap-4 border-t border-line px-5 pt-4 pb-5">
                 {s.id === 'customer' && (
                   <>
-                    <CustomerPicker value={customer} onChange={(c) => { setCustomer(c); setStep('service'); }} />
+                    <CustomerPicker value={customer} onChange={(c) => { if (c.id !== customer?.id) newAttempt(); setCustomer(c); setStep('service'); }} />
                   </>
                 )}
 
@@ -244,7 +255,7 @@ export function BookingFlow({ onBooked, onViewAppointment }: Props) {
                       value={slot}
                       onChange={(sl) => {
                         setSlot(sl);
-                        setKey(newIdempotencyKey());
+                        newAttempt();
                         setConflict(null);
                       }}
                     />
@@ -266,13 +277,18 @@ export function BookingFlow({ onBooked, onViewAppointment }: Props) {
                       <dt className="type-label text-ink-muted">When</dt>
                       <dd className="m-0">{fmt.date(slot.start)} · {fmt.timeRange(slot.start, slot.end)}</dd>
                     </dl>
-                    <TextAreaField label="Booking note (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} />
+                    <TextAreaField label="Booking note (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} disabled={uncertain || create.pending} />
                     {create.error !== undefined && !isApiError(create.error, 'SLOT_UNAVAILABLE') && (
-                      <Banner tone="danger">{errorMessage(create.error)} Nothing was booked.</Banner>
+                      <Banner tone="danger">
+                        {errorMessage(create.error)}{' '}
+                        {uncertain
+                          ? 'The booking may have gone through. Press Try again to check: it will not be booked twice.'
+                          : 'Nothing was booked.'}
+                      </Banner>
                     )}
                     <p className="type-body-sm text-ink-muted">The booking is only made once the system confirms the time is still free.</p>
                     <Button variant="primary" className="self-start" loading={create.pending} onClick={confirm}>
-                      {create.pending ? 'Booking…' : 'Confirm booking'}
+                      {create.pending ? 'Booking…' : uncertain ? 'Try again' : 'Confirm booking'}
                     </Button>
                   </>
                 )}

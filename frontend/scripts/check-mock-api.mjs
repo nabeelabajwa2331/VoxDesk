@@ -97,6 +97,7 @@ ok((await code(api.staff.list())) === 'FORBIDDEN', 'staff cannot list staff');
 ok((await code(api.appointments.availability({ serviceId: 'svc-cut', date: day }))) === 'FORBIDDEN', 'staff cannot book');
 const sched = await api.me.schedule(today, time.addDays(today, 6));
 ok(sched.days.length === 7 && sched.appointments.every((a) => a.staffId === 'st-ayesha'), 'staff schedule is own week');
+ok((await code(api.me.updateProfile({ email: 'BILAL@maisonstudio.pk' }))) === 'CONFLICT', 'cannot take another user’s login email');
 
 console.log('owner');
 await api.auth.logout();
@@ -107,6 +108,14 @@ ok(a.daily.length > 0 && a.staff.length === 4, 'analytics has daily and staff br
 ok((await code(api.billing.createCheckout({ plan: 'PRO', returnPath: '/owner/settings' }))) === 'CONFLICT', 'Pro owner cannot start a second checkout');
 const test = await api.receptionist.test('I want to book a haircut tomorrow');
 ok(test.intent === 'BOOK', 'receptionist test detects booking intent');
+const svcBase = { description: '', durationMin: 30, price: 1, staffIds: [], active: true };
+ok((await code(api.services.create({ ...svcBase, name: ' haircut ' }))) === 'CONFLICT', 'service names are unique per business, ignoring case');
+const color = (await api.services.list()).find((s) => s.id !== 'svc-cut');
+ok((await code(api.services.update(color.id, { name: 'HAIRCUT' }))) === 'CONFLICT', 'cannot rename a service onto another’s name');
+ok((await code(api.services.update('svc-cut', { name: 'Haircut' }))) === 'NO_ERROR', 'a service can keep its own name');
+const { newUuid } = await server.ssrLoadModule('/src/lib/id.ts');
+const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+ok(uuidV4.test(newUuid()), 'browser-made ids (FAQs, idempotency keys) are UUIDs the backend accepts');
 
 console.log('free plan, other tenant');
 await api.auth.logout();
@@ -130,6 +139,42 @@ const afterPay = await api.billing.subscription();
 ok(afterPay.plan === 'PRO' && afterPay.status === 'ACTIVE', 'plan becomes Pro once the webhook lands');
 ok((await code(api.services.create({ name: 'Fade', description: '', durationMin: 30, price: 1000, staffIds: [], active: true }))) === 'NO_ERROR', 'services unlock after upgrade');
 ok((await api.billing.createPortal('/owner/settings')).url.includes('mode=portal'), 'billing portal available after payment');
+
+console.log('customer edits');
+await api.auth.logout();
+await api.auth.login('nida@maisonstudio.pk', 'demo1234');
+const person = await api.customers.create({ name: 'Clear Me', phone: '0300 5550001', email: 'clear@me.pk', notes: 'old' });
+const partial = await api.customers.update(person.id, { name: 'Clear Me 2', email: undefined });
+ok(partial.email === 'clear@me.pk' && partial.notes === 'old', 'fields left out of an update are kept');
+const cleared = await api.customers.update(person.id, { email: '', notes: '' });
+ok(cleared.email === undefined && cleared.notes === undefined, 'empty email and notes clear the saved values');
+const person2 = await api.customers.create({ name: 'Other', phone: '0300 5550002' });
+ok((await code(api.customers.update(person2.id, { phone: '0300-5550001' }))) === 'CONFLICT', 'cannot change a phone to another customer’s number');
+
+console.log('http client');
+globalThis.window = { location: { origin: 'http://localhost' } };
+const { httpApi } = await server.ssrLoadModule('/src/api/http.ts');
+const { onUnauthenticated } = await server.ssrLoadModule('/src/api/session.ts');
+const { isUncertain } = await server.ssrLoadModule('/src/api/errors.ts');
+const realFetch = globalThis.fetch;
+let reply = () => new Response('{}'), sent, signals = 0;
+globalThis.fetch = async (url, init) => { sent = { url: String(url), ...init }; return reply(); };
+onUnauthenticated(() => signals++);
+await httpApi.customers.update('c1', { name: 'A', phone: '1', email: '', notes: '' });
+ok(JSON.parse(sent.body).email === '' && JSON.parse(sent.body).notes === '', 'cleared fields are sent to the server');
+reply = () => new Response('{}', { status: 401 });
+ok((await httpApi.auth.getSession()) === null && signals === 0, 'session check 401 means signed out, not expired');
+ok((await code(httpApi.auth.login('a', 'b'))) === 'UNAUTHENTICATED' && signals === 0, 'wrong password is not an expired session');
+ok((await code(httpApi.appointments.list({}))) === 'UNAUTHENTICATED' && signals === 1, '401 on other calls signals an expired session');
+ok((await code(httpApi.auth.logout())) === 'NO_ERROR', 'signing out of an ended session succeeds');
+const failure = async (p) => { try { await p; } catch (e) { return e; } };
+reply = () => { throw new TypeError('offline'); };
+ok(isUncertain(await failure(httpApi.appointments.list({}))), 'a dropped connection leaves the result uncertain');
+reply = () => new Response('', { status: 502 });
+ok(isUncertain(await failure(httpApi.appointments.list({}))), 'a server failure leaves the result uncertain');
+reply = () => new Response('{"code":"VALIDATION"}', { status: 422 });
+ok(!isUncertain(await failure(httpApi.appointments.list({}))), 'a rejected request is certain');
+globalThis.fetch = realFetch;
 
 console.log(`\n${pass} passed, ${fail} failed`);
 await server.close();

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, errorMessage, isApiError } from '../../api';
+import { api, errorMessage, isApiError, isUncertain } from '../../api';
 import { invalidate, newIdempotencyKey, useMutation, useQuery } from '../../lib/query';
 import { dateKey, todayKey } from '../../lib/time';
 import type { Appointment, Slot } from '../../types/domain';
@@ -59,6 +59,9 @@ export function RescheduleDialog({ appointment, open, onClose, onDone }: Props) 
         setSlot(null);
         setKey(newIdempotencyKey());
         invalidate('availability');
+      } else if (isUncertain(e)) {
+        invalidate('appointments', 'availability', 'schedule');
+        toast.error('Could not confirm the move', `${errorMessage(e)} It may have gone through.`);
       } else {
         toast.error('Could not move the appointment', errorMessage(e));
       }
@@ -104,6 +107,7 @@ export function RescheduleDialog({ appointment, open, onClose, onDone }: Props) 
           excludeAppointmentId={appointment.id}
           value={slot}
           onChange={(s) => {
+            if (slot?.start !== s.start || slot.staffId !== s.staffId) setKey(newIdempotencyKey());
             setSlot(s);
             setConflict(null);
           }}

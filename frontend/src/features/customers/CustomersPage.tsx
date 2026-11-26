@@ -228,7 +228,8 @@ function CustomerFormDialog({ customer, onClose }: { customer: Customer | null; 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const save = useMutation(
     () => {
-      const input = { name, phone, email: email || undefined, notes: notes || undefined };
+      // An empty string clears a saved value. `undefined` would be left out of the request.
+      const input = { name, phone, email: email.trim(), notes: notes.trim() };
       return customer ? api.customers.update(customer.id, input) : api.customers.create(input);
     },
     { invalidates: ['customers', 'appointments'] },
@@ -270,8 +271,8 @@ function CustomerFormDialog({ customer, onClose }: { customer: Customer | null; 
     >
       <form id="customer-form" onSubmit={submit} noValidate className="flex flex-col gap-4">
         {save.error !== undefined && !(isApiError(save.error) && save.error.fields) && <Banner tone="danger">{errorMessage(save.error)}</Banner>}
-        <TextField label="Full name" value={name} onChange={(e) => setName(e.target.value)} error={errors.name} />
-        <TextField label="Phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} error={errors.phone} />
+        <TextField label="Full name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} error={errors.name} />
+        <TextField label="Phone" type="tel" maxLength={32} value={phone} onChange={(e) => setPhone(e.target.value)} error={errors.phone} />
         <TextField label="Email (optional)" type="email" value={email} onChange={(e) => setEmail(e.target.value)} error={errors.email} />
         <TextAreaField label="Notes (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} hint="Visible to the staff member doing the appointment." />
       </form>

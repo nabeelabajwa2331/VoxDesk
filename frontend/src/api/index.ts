@@ -8,3 +8,4 @@ export const api: VoxDeskApi = USING_MOCKS ? mockApi : httpApi;
 
 export * from './contract';
 export * from './errors';
+export { onUnauthenticated } from './session';

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { newUuid } from './id';
 
 const versions = new Map<string, number>();
 const listeners = new Set<() => void>();
@@ -122,7 +123,5 @@ export function useMutation<A extends unknown[], R>(
 }
 
 export function newIdempotencyKey(): string {
-  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  return newUuid();
 }

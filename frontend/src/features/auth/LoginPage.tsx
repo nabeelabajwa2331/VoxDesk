@@ -10,7 +10,7 @@ import { Banner } from '../../components/ui/States';
 import { DEMO_ACCOUNTS, DEMO_PASSWORD } from '../../mocks/seed';
 
 export function LoginPage() {
-  const { status, session, login } = useAuth();
+  const { status, session, expired, login } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -54,6 +54,7 @@ export function LoginPage() {
             <h1 className="type-heading-md">Sign in</h1>
             <p className="mt-1 text-ink-muted">Use the account your salon gave you.</p>
           </div>
+          {expired && !error && <Banner tone="warning">Your session has ended. Sign in again to continue.</Banner>}
           {error && <Banner tone="danger">{error}</Banner>}
           <TextField label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
           <TextField

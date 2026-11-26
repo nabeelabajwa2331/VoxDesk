@@ -58,6 +58,7 @@ export interface RescheduleInput {
 export interface CustomerInput {
   name: string;
   phone: string;
+  /** In an update, '' clears `email` or `notes`, and leaving the field out keeps it. */
   email?: string;
   notes?: string;
 }
