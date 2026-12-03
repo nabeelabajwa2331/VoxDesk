@@ -4,10 +4,11 @@ import { USING_MOCKS, errorMessage } from '../../api';
 import { useAuth } from './AuthProvider';
 import { homePath } from '../../config/navigation';
 import { Wordmark } from '../../components/ui/Logo';
-import { TextField } from '../../components/ui/Field';
+import { PasswordField, TextField } from '../../components/ui/Field';
 import { Button } from '../../components/ui/Button';
 import { Banner } from '../../components/ui/States';
 import { DEMO_ACCOUNTS, DEMO_PASSWORD } from '../../mocks/seed';
+import { useDocumentTitle } from '../../lib/useDocumentTitle';
 
 export function LoginPage() {
   const { status, session, expired, login } = useAuth();
@@ -16,6 +17,7 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  useDocumentTitle('Sign in');
 
   if (status === 'authenticated' && session) return <Navigate to={homePath(session.user.role)} replace />;
 
@@ -57,9 +59,8 @@ export function LoginPage() {
           {expired && !error && <Banner tone="warning">Your session has ended. Sign in again to continue.</Banner>}
           {error && <Banner tone="danger">{error}</Banner>}
           <TextField label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
-          <TextField
+          <PasswordField
             label="Password"
-            type="password"
             autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}

@@ -11,6 +11,7 @@ import { Button } from '../../components/ui/Button';
 import { Dialog } from '../../components/ui/Dialog';
 import { Banner, EmptyState, QueryView, Loading, ErrorState } from '../../components/ui/States';
 import { useToast } from '../../components/ui/Toast';
+import { CopyButton } from '../../components/ui/CopyButton';
 import { Pencil, UserPlus, UserRound } from '../../components/icons';
 import { StatusBadge } from '../appointments/status';
 import { AppointmentDrawer } from '../appointments/AppointmentDrawer';
@@ -169,16 +170,20 @@ function CustomerDetails({ id, onEdit }: { id: string; onEdit?: (c: Customer) =>
           {c.phone && (
             <>
               <dt className="type-label text-ink-muted">Phone</dt>
-              <dd className="m-0">
+              <dd className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1">
                 <a href={`tel:${c.phone.replace(/\s/g, '')}`}>{c.phone}</a>
+                <CopyButton value={c.phone} label={`Copy phone number ${c.phone}`} />
               </dd>
             </>
           )}
           {c.email && (
             <>
               <dt className="type-label text-ink-muted">Email</dt>
-              <dd className="m-0 break-all">
-                <a href={`mailto:${c.email}`}>{c.email}</a>
+              <dd className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <a href={`mailto:${c.email}`} className="break-all">
+                  {c.email}
+                </a>
+                <CopyButton value={c.email} label={`Copy email ${c.email}`} />
               </dd>
             </>
           )}

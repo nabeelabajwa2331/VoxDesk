@@ -25,7 +25,7 @@ export function TabBar() {
     <>
       <nav
         aria-label="Main"
-        className="fixed inset-x-0 bottom-0 z-20 flex border-t border-line bg-raised px-2 pt-1 pb-[calc(4px+env(safe-area-inset-bottom))] lg:hidden"
+        className="fixed inset-x-0 bottom-0 z-20 flex border-t border-line bg-raised px-2 pt-1 pb-[calc(4px+env(safe-area-inset-bottom))] lg:hidden print:hidden"
       >
         {tabs.map((item) => {
           const Icon = item.icon;
@@ -35,7 +35,7 @@ export function TabBar() {
               key={item.to}
               to={item.to}
               end
-              className={({ isActive }) => cn(tabClass, isActive ? 'font-semibold text-brand-strong' : 'text-ink-muted')}
+              className={({ isActive }) => cn(tabClass, isActive ? 'font-semibold text-brand-strong' : 'font-normal text-ink-muted hover:bg-surface hover:text-ink')}
             >
               <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
               {item.short ?? item.label}
@@ -48,7 +48,7 @@ export function TabBar() {
             type="button"
             onClick={() => setMoreOpen(true)}
             aria-haspopup="dialog"
-            className={cn(tabClass, moreActive ? 'font-semibold text-brand-strong' : 'text-ink-muted')}
+            className={cn(tabClass, moreActive ? 'font-semibold text-brand-strong' : 'text-ink-muted hover:bg-surface hover:text-ink')}
           >
             <Menu size={20} strokeWidth={1.75} aria-hidden="true" />
             More

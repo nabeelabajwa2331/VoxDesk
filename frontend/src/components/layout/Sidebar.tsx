@@ -26,7 +26,7 @@ export function NavItemLink({ item, counters, onNavigate }: { item: NavItem; cou
       className={({ isActive }) =>
         cn(
           'flex min-h-11 items-center gap-3 rounded-md px-3 no-underline',
-          isActive ? 'bg-brand font-semibold text-on-brand' : 'text-ink-muted hover:bg-surface hover:text-ink',
+          isActive ? 'bg-brand font-semibold text-on-brand' : 'font-normal text-ink-muted hover:bg-surface hover:text-ink',
         )
       }
     >
@@ -91,7 +91,7 @@ export function Sidebar() {
   const subtitle = user.role === 'OWNER' ? `${business.plan === 'PRO' ? 'Pro' : 'Free'} plan · Owner` : ROLE_LABEL[user.role];
 
   return (
-    <aside aria-label="Sidebar" className="sticky top-0 hidden h-dvh w-62 shrink-0 flex-col gap-6 overflow-y-auto border-r border-line bg-raised px-4 py-6 lg:flex">
+    <aside aria-label="Sidebar" className="sticky top-0 hidden h-dvh w-62 shrink-0 flex-col gap-6 overflow-y-auto border-r border-line bg-raised px-4 py-6 lg:flex print:hidden">
       <Wordmark className="px-2" />
       <div className="flex min-h-11 flex-col justify-center rounded-md border border-line bg-surface px-3 py-2">
         <span className="font-semibold">{business.name}</span>

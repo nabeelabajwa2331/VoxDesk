@@ -7,11 +7,12 @@ import { useAuth, useSession } from '../auth/AuthProvider';
 import { Card, CardHeader } from '../../components/ui/Card';
 import { Page, PageHeader } from '../../components/ui/PageHeader';
 import { Button } from '../../components/ui/Button';
-import { SelectField, Switch, TextAreaField, TextField } from '../../components/ui/Field';
+import { PasswordField, SelectField, Switch, TextAreaField, TextField } from '../../components/ui/Field';
 import { Banner } from '../../components/ui/States';
 import { useToast } from '../../components/ui/Toast';
 import { WorkingHoursEditor, validateHours } from '../staff-management/WorkingHoursEditor';
 import { BillingCard } from '../billing/BillingCard';
+import { CircleCheck } from '../../components/icons';
 
 const TIME_ZONES = ['Asia/Karachi', 'Asia/Dubai', 'Asia/Riyadh', 'Europe/London', 'America/New_York', 'UTC'];
 const CURRENCIES = ['PKR', 'AED', 'SAR', 'GBP', 'USD'];
@@ -46,7 +47,11 @@ function BusinessSection({ section, title }: { section: Section; title: string }
   const toast = useToast();
   const [form, setForm] = useState<Business>(business);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const set = <K extends keyof Business>(k: K, v: Business[K]) => setForm((f) => ({ ...f, [k]: v }));
+  const [saved, setSaved] = useState(false);
+  const set = <K extends keyof Business>(k: K, v: Business[K]) => {
+    setSaved(false);
+    setForm((f) => ({ ...f, [k]: v }));
+  };
 
   const fields: Record<Section, (keyof Business)[]> = {
     profile: ['name', 'phone', 'email', 'address'],
@@ -77,6 +82,7 @@ function BusinessSection({ section, title }: { section: Section; title: string }
       if (!updated) return;
       updateBusiness(updated);
       setForm(updated);
+      setSaved(true);
       toast.success(`${title} saved`);
     } catch (err) {
       if (isApiError(err) && err.fields) setErrors(err.fields);
@@ -184,7 +190,7 @@ function BusinessSection({ section, title }: { section: Section; title: string }
       <form onSubmit={submit} noValidate className="flex flex-1 flex-col gap-4 px-6 pb-6">
         {save.error !== undefined && !(isApiError(save.error) && save.error.fields) && <Banner tone="danger">{errorMessage(save.error)}</Banner>}
         {body}
-        <div className="mt-auto flex gap-3 pt-2">
+        <div className="mt-auto flex flex-wrap items-center gap-3 pt-2">
           <Button type="submit" variant={dirty ? 'primary' : 'outline'} disabled={!dirty} loading={save.pending}>
             Save
           </Button>
@@ -193,6 +199,14 @@ function BusinessSection({ section, title }: { section: Section; title: string }
               Discard
             </Button>
           )}
+          <span role="status" className="flex items-center gap-1.5 type-body-sm font-semibold text-success-fg">
+            {saved && !dirty && (
+              <>
+                <CircleCheck size={18} strokeWidth={2} aria-hidden="true" />
+                Saved
+              </>
+            )}
+          </span>
         </div>
       </form>
     </Card>
@@ -206,10 +220,16 @@ function AccountSection() {
   const [next, setNext] = useState('');
   const [repeat, setRepeat] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [done, setDone] = useState(false);
   const change = useMutation(() => api.auth.changePassword(current, next));
+  const edit = (setter: (v: string) => void, v: string) => {
+    setter(v);
+    setDone(false);
+  };
 
   async function submit(e: FormEvent) {
     e.preventDefault();
+    setDone(false);
     const local: Record<string, string> = {};
     if (!current) local.current = 'Enter your current password.';
     if (next.length < 8) local.next = 'Use at least 8 characters.';
@@ -219,6 +239,7 @@ function AccountSection() {
     try {
       await change.run();
       toast.success('Password changed');
+      setDone(true);
       setCurrent('');
       setNext('');
       setRepeat('');
@@ -242,10 +263,11 @@ function AccountSection() {
         <form onSubmit={submit} noValidate className="flex flex-col gap-4 border-t border-line pt-4">
           <h3 className="font-semibold">Change password</h3>
           {change.error !== undefined && !(isApiError(change.error) && change.error.fields) && <Banner tone="danger">{errorMessage(change.error)}</Banner>}
-          <TextField label="Current password" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} error={errors.current} />
+          {done && <Banner tone="success">Password changed. Use the new one next time you sign in.</Banner>}
+          <PasswordField label="Current password" autoComplete="current-password" value={current} onChange={(e) => edit(setCurrent, e.target.value)} error={errors.current} />
           <div className="grid gap-4 sm:grid-cols-2">
-            <TextField label="New password" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} error={errors.next} hint="At least 8 characters." />
-            <TextField label="Repeat new password" type="password" autoComplete="new-password" value={repeat} onChange={(e) => setRepeat(e.target.value)} error={errors.repeat} />
+            <PasswordField label="New password" autoComplete="new-password" value={next} onChange={(e) => edit(setNext, e.target.value)} error={errors.next} hint="At least 8 characters." />
+            <PasswordField label="Repeat new password" autoComplete="new-password" value={repeat} onChange={(e) => edit(setRepeat, e.target.value)} error={errors.repeat} />
           </div>
           <Button type="submit" className="self-start" loading={change.pending}>
             Change password

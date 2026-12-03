@@ -1,5 +1,6 @@
-import { useId, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
+import { useId, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react';
 import { cn } from '../../lib/cn';
+import { CircleAlert, Eye, EyeOff } from '../icons';
 
 export const controlClass =
   'min-h-11 w-full rounded-md border border-line-strong bg-raised px-3 text-ink type-body disabled:opacity-60 aria-[invalid=true]:border-danger-fg';
@@ -29,7 +30,8 @@ export function Field({ label, hint, error, children, className }: FieldProps) {
         </p>
       )}
       {error && (
-        <p id={errorId} className="type-caption font-semibold text-danger-fg">
+        <p id={errorId} className="flex items-start gap-1.5 type-caption font-semibold text-danger-fg">
+          <CircleAlert size={14} strokeWidth={2} aria-hidden="true" className="mt-px shrink-0" />
           {error}
         </p>
       )}
@@ -43,6 +45,30 @@ export function TextField({ label, hint, error, className, ...input }: Common & 
   return (
     <Field label={label} hint={hint} error={error} className={className}>
       {(p) => <input className={controlClass} {...p} {...input} />}
+    </Field>
+  );
+}
+
+/** Password input with a show/hide button. The button is a real toggle, so screen readers hear its state. */
+export function PasswordField({ label, hint, error, className, ...input }: Common & Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
+  const [visible, setVisible] = useState(false);
+  return (
+    <Field label={label} hint={hint} error={error} className={className}>
+      {(p) => (
+        <div className="relative">
+          <input className={cn(controlClass, 'pr-12')} type={visible ? 'text' : 'password'} spellCheck={false} autoCapitalize="off" {...p} {...input} />
+          <button
+            type="button"
+            aria-label="Show password"
+            aria-pressed={visible}
+            aria-controls={p.id}
+            onClick={() => setVisible((v) => !v)}
+            className="absolute inset-y-0 right-0 inline-flex w-11 items-center justify-center rounded-r-md text-ink-muted hover:text-ink"
+          >
+            {visible ? <EyeOff size={20} strokeWidth={1.75} aria-hidden="true" /> : <Eye size={20} strokeWidth={1.75} aria-hidden="true" />}
+          </button>
+        </div>
+      )}
     </Field>
   );
 }

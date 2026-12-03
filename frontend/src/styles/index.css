@@ -25,6 +25,7 @@
   --warning-fg: #8a5a00;
   --danger-bg: #fde2e2;
   --danger-fg: #b42318;
+  --elevation: 0 2px 10px rgb(36 18 58 / 0.1);
   color-scheme: light;
 }
 
@@ -50,6 +51,7 @@
   --warning-fg: #ffd166;
   --danger-bg: #3f1515;
   --danger-fg: #fca5a5;
+  --elevation: 0 2px 12px rgb(0 0 0 / 0.5);
   color-scheme: dark;
 }
 
@@ -83,6 +85,8 @@
   --radius-sm: 6px;
   --radius-md: 10px;
   --radius-lg: 16px;
+
+  --shadow-raised: var(--elevation);
 }
 
 @utility type-display-xl {
@@ -150,6 +154,15 @@
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }
+  /* Links as the design system draws them: magenta, bold, underlined on hover. */
+  a {
+    color: var(--brand-magenta-strong);
+    font-weight: 600;
+    text-underline-offset: 3px;
+  }
+  a:hover {
+    text-decoration: underline;
+  }
   button,
   [role='button'] {
     cursor: pointer;
@@ -166,6 +179,62 @@
   }
   dialog::backdrop {
     background: rgb(26 15 43 / 0.5);
+  }
+}
+
+/* Print: content only. Navigation, toasts and floating buttons carry `print:hidden`;
+   colours fall back to black on white to save ink and stay readable. */
+@media print {
+  :root,
+  [data-theme='dark'] {
+    --ink: #000000;
+    --ink-muted: #333333;
+    --surface: #ffffff;
+    --surface-raised: #ffffff;
+    --border: #cccccc;
+    --border-strong: #999999;
+    --brand-magenta-strong: #000000;
+    --elevation: none;
+    color-scheme: light;
+  }
+  @page {
+    margin: 16mm;
+  }
+  html,
+  body {
+    background: #ffffff;
+  }
+  main {
+    padding: 0 !important;
+    max-width: none !important;
+  }
+  a[href^='http']::after {
+    content: ' (' attr(href) ')';
+    font-weight: 400;
+    font-size: 12px;
+  }
+  table,
+  tr,
+  img,
+  li {
+    break-inside: avoid;
+  }
+  h1,
+  h2,
+  h3 {
+    break-after: avoid;
+  }
+  .snap-y,
+  .h-dvh {
+    height: auto !important;
+    overflow: visible !important;
+  }
+  [data-section] {
+    min-height: 0 !important;
+  }
+  .intro-ready [data-reveal] {
+    opacity: 1 !important;
+    transform: none !important;
   }
 }
 

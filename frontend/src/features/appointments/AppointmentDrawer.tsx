@@ -5,6 +5,7 @@ import { useNow } from '../../lib/useNow';
 import type { Appointment } from '../../types/domain';
 import { useFormat, useSession } from '../auth/AuthProvider';
 import { Dialog, ConfirmDialog } from '../../components/ui/Dialog';
+import { CopyButton } from '../../components/ui/CopyButton';
 import { Button, buttonClass } from '../../components/ui/Button';
 import { TextAreaField } from '../../components/ui/Field';
 import { ErrorState, Loading } from '../../components/ui/States';
@@ -94,7 +95,10 @@ function AppointmentDetails({ id }: { id: string }) {
         </Row>
         {a.customerPhone && (
           <Row label="Phone">
-            <a href={`tel:${a.customerPhone.replace(/\s/g, '')}`}>{a.customerPhone}</a>
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <a href={`tel:${a.customerPhone.replace(/\s/g, '')}`}>{a.customerPhone}</a>
+              <CopyButton value={a.customerPhone} label={`Copy phone number ${a.customerPhone}`} />
+            </span>
           </Row>
         )}
         {a.price !== undefined && <Row label="Price">{fmt.money(a.price)}</Row>}
