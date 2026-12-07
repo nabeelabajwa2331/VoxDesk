@@ -25,7 +25,17 @@ $env:DATABASE_URL = "postgresql+psycopg://postgres:<password>@localhost:5432/vox
 .venv\Scripts\alembic downgrade base    # remove everything
 ```
 
+Instead of setting `$env:DATABASE_URL` every time, copy `.env.example` to `.env` and put the real password in it; the app and Alembic both load it. On Windows, `psql` and `createdb` are in `C:\Program Files\PostgreSQL\17\bin` if they are not on PATH.
+
 Preview the SQL without a database: `.venv\Scripts\alembic upgrade head --sql`.
+
+## Test the connection
+
+```powershell
+.venv\Scripts\python -c "from app.db import check_connection; print(check_connection())"
+```
+
+App code gets a session with `get_db()` (a FastAPI dependency) or `new_session()` from `app.db`.
 
 ## Rules enforced by the database
 
