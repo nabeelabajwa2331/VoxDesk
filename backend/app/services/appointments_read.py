@@ -3,7 +3,7 @@
 from sqlalchemy import Select, exists, select
 from sqlalchemy.orm import Session, joinedload
 
-from app.db.enums import CancellationStatus, UserRole
+from app.db.enums import AppointmentStatus, CancellationStatus, UserRole
 from app.models import Appointment, CancellationRequest
 from app.schemas.catalog import AppointmentOut
 from app.services.auth import AuthContext
@@ -46,7 +46,7 @@ def appointment_out(a: Appointment, cancel_requested: bool, role: UserRole) -> A
         status=a.status,
         source=a.source,
         price=None if is_staff else float(a.price),
-        notes=a.notes,
+        notes=f"Cancelled: {a.cancel_reason}" if a.status == AppointmentStatus.CANCELLED and a.cancel_reason else a.notes,
         customer_notes=a.customer.notes,
         cancel_requested=bool(cancel_requested),
         created_at=a.created_at,

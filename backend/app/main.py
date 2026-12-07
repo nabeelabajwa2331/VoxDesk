@@ -4,7 +4,7 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import auth, business, catalog, health
+from app.api import auth, booking, business, catalog, health
 from app.api.errors import install_error_handlers
 from app.core.config import get_settings
 
@@ -44,4 +44,5 @@ api.include_router(health.router)
 api.include_router(auth.router)
 api.include_router(business.router)
 api.include_router(catalog.router)
+api.include_router(booking.router)
 app.include_router(api)
