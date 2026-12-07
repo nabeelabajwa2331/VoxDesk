@@ -12,8 +12,9 @@ from app.schemas.booking import CancellationRequestOut
 from app.services.activity import log_activity
 from app.services.appointments_read import fetch_appointments, visible_appointments
 from app.services.auth import AuthContext
-from app.services.booking import mark_cancelled
+from app.services.booking import STAFF_HREF, mark_cancelled
 from app.services.common import get_owned, now_utc
+from app.services.feed import notify_staff_member
 
 
 def _out_many(db: Session, ctx: AuthContext, requests: list[CancellationRequest]) -> list[CancellationRequestOut]:
@@ -71,6 +72,7 @@ def approve(db: Session, ctx: AuthContext, request_id: uuid.UUID) -> Cancellatio
     _resolve(ctx, request, CancellationStatus.APPROVED)
     customer = db.get(Customer, appt.customer_id)
     log_activity(db, ctx, ActivityKind.CANCELLED, f"Cancelled at the customer’s request: {customer.name}", appt.id, customer.id)
+    notify_staff_member(db, ctx.business_id, appt.staff_id, "Appointment cancelled", f"{customer.name} cancelled their appointment.", STAFF_HREF)
     db.commit()
     return _out_many(db, ctx, [request])[0]
 

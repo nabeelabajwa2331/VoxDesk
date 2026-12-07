@@ -63,6 +63,21 @@ There is no public sign-up yet. Create a business and its owner from the command
 - State-changing browser requests from an origin outside `CORS_ORIGINS` are rejected (CSRF guard).
 - Errors use the shape the frontend reads: `{"code": "...", "message": "...", "fields": {...}}`.
 
+## API overview
+
+Every route in `frontend/src/api/http.ts` is implemented; see http://localhost:8000/api/docs for the full list.
+
+| Area | Code | Notes |
+| --- | --- | --- |
+| Staff, services, customers | `app/services/{staff,catalog,customers}.py` | Editing services needs the Pro plan (402). Customer phones are stored as E.164, unique per business. STAFF see only their own customers, without contact details or prices. |
+| Availability and booking | `app/services/{availability,booking}.py` | 15-minute grid in the business time zone; hours minus breaks, time off and bookings. The `ex_appointments_staff_no_overlap` constraint backs this up under concurrency (409 `SLOT_UNAVAILABLE`). Create/reschedule are idempotent per `Idempotency-Key`. |
+| Cancellation requests | `app/services/cancellations.py` | Approve cancels the booking; retain obeys the business policy. |
+| Staff portal | `app/services/me.py` | `/me/schedule`, `/me/profile`. |
+| Feed, analytics | `app/services/{feed,analytics}.py` | Booking writes log activity and notify the assigned staff member in-app. |
+| Receptionist | `app/services/receptionist.py` | `/receptionist/test` is a rule-based preview until the voice agent exists. |
+| Integrations | `app/services/integrations.py` | Google Calendar `connect` returns 409 until Google OAuth keys and the sync worker are added. |
+| Billing | not yet | `/billing/*` (Stripe) is a later step. |
+
 ## Rules enforced by the database
 
 - **Tenant isolation:** child rows reference `(id, business_id)` of their parent, so a row can never point at another business's data.

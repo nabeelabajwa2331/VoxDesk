@@ -7,6 +7,7 @@ writes are idempotent per (business, operation, Idempotency-Key).
 
 import uuid
 from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
@@ -22,6 +23,7 @@ from app.services.appointments_read import fetch_appointments, visible_appointme
 from app.services.auth import AuthContext
 from app.services.availability import compute_slots, is_slot_free
 from app.services.common import get_owned, now_utc
+from app.services.feed import notify_staff_member
 
 MAX_LIST = 1000
 OVERLAP_CONSTRAINT = "ex_appointments_staff_no_overlap"
@@ -29,6 +31,14 @@ IDEMPOTENCY_PK = "pk_idempotency_keys"
 UPCOMING = (AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED)
 
 SLOT_TAKEN = "That time is no longer available. Pick another slot."
+
+
+STAFF_HREF = "/staff/appointments"
+
+
+def _local(ctx: AuthContext, moment: datetime) -> str:
+    """e.g. 'Thu 10 Dec, 10:00' in the business time zone."""
+    return moment.astimezone(ZoneInfo(ctx.business.time_zone)).strftime("%a %d %b, %H:%M")
 
 
 def _slot_unavailable() -> ApiError:
@@ -191,6 +201,9 @@ def create_appointment(db: Session, ctx: AuthContext, body: AppointmentCreate, k
     log_activity(
         db, ctx, ActivityKind.BOOKED, f"Booked: {service.name} with {first_name(staff.name)} for {customer.name}", appt.id, customer.id
     )
+    notify_staff_member(
+        db, ctx.business_id, staff.id, "New booking", f"{service.name} for {customer.name}, {_local(ctx, appt.starts_at)}.", STAFF_HREF
+    )
     replay = _commit_write(db, ctx, op, key)
     return get_appointment(db, ctx, replay or appt.id)
 
@@ -209,12 +222,19 @@ def reschedule_appointment(db: Session, ctx: AuthContext, appointment_id: uuid.U
     if not is_slot_free(db, ctx.business, service, staff.id, body.start, exclude_appointment_id=appt.id, duration=duration):
         raise _slot_unavailable()
 
+    previous_staff_id = appt.staff_id
     appt.starts_at, appt.ends_at = body.start, body.start + duration
     appt.staff_id = staff.id
     appt.status = AppointmentStatus.CONFIRMED
     _remember(db, ctx, op, key, appt.id)
     customer = db.get(Customer, appt.customer_id)
     log_activity(db, ctx, ActivityKind.RESCHEDULED, f"Moved: {customer.name} to a new time", appt.id, customer.id)
+    when = _local(ctx, appt.starts_at)
+    notify_staff_member(db, ctx.business_id, staff.id, "Appointment moved", f"{service.name} for {customer.name} is now {when}.", STAFF_HREF)
+    if previous_staff_id != staff.id:
+        notify_staff_member(
+            db, ctx.business_id, previous_staff_id, "Appointment reassigned", f"{service.name} for {customer.name} moved to {staff.name}.", STAFF_HREF
+        )
     _commit_write(db, ctx, op, key)
     return get_appointment(db, ctx, appt.id)
 
@@ -245,6 +265,9 @@ def cancel_appointment(db: Session, ctx: AuthContext, appointment_id: uuid.UUID,
     resolve_open_requests(db, ctx, appt.id, CancellationStatus.APPROVED)
     customer = db.get(Customer, appt.customer_id)
     log_activity(db, ctx, ActivityKind.CANCELLED, f"Cancelled: appointment for {customer.name}", appt.id, customer.id)
+    notify_staff_member(
+        db, ctx.business_id, appt.staff_id, "Appointment cancelled", f"{customer.name}, {_local(ctx, appt.starts_at)}.", STAFF_HREF
+    )
     db.commit()
     return get_appointment(db, ctx, appt.id)
 
