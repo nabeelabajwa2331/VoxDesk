@@ -1,16 +1,25 @@
 """Business (tenant) reads and updates, shaped as the frontend's Business type."""
 
-from datetime import time
+import uuid
 
 from sqlalchemy.orm import Session
 
+from app.api.errors import ApiError
 from app.db.enums import Plan
 from app.models import Business, BusinessHours, ReceptionistConfig, Subscription
-from app.schemas.session import BusinessOut, BusinessPatch, CancellationPolicy, DayHours, NotificationPreferences
+from app.schemas.session import BusinessOut, BusinessPatch, CancellationPolicy, NotificationPreferences
+from app.services.hours import replace_week, week_out
 
 
-def _hhmm(t: time) -> str:
-    return t.strftime("%H:%M")
+def business_plan(db: Session, business_id: uuid.UUID) -> Plan:
+    """No subscription row = FREE. Stripe webhooks (step 6) keep the row current."""
+    subscription = db.get(Subscription, business_id)
+    return subscription.plan if subscription else Plan.FREE
+
+
+def require_pro(db: Session, business_id: uuid.UUID, message: str) -> None:
+    if business_plan(db, business_id) != Plan.PRO:
+        raise ApiError(402, "PLAN_REQUIRED", message)
 
 
 def default_receptionist_config(business: Business) -> ReceptionistConfig:
@@ -22,13 +31,7 @@ def default_receptionist_config(business: Business) -> ReceptionistConfig:
 
 
 def business_out(db: Session, business: Business) -> BusinessOut:
-    subscription = db.get(Subscription, business.id)
     receptionist = db.get(ReceptionistConfig, business.id)
-
-    hours: list[DayHours | None] = [None] * 7
-    for h in business.hours:
-        hours[h.weekday] = DayHours(open=_hhmm(h.opens_at), close=_hhmm(h.closes_at))
-
     return BusinessOut(
         id=business.id,
         name=business.name,
@@ -39,8 +42,8 @@ def business_out(db: Session, business: Business) -> BusinessOut:
         currency=business.currency,
         locale=business.locale,
         date_format=business.date_format,
-        plan=subscription.plan if subscription else Plan.FREE,
-        working_hours=hours,
+        plan=business_plan(db, business.id),
+        working_hours=week_out(business.hours),
         cancellation_policy=CancellationPolicy(
             notice_hours=business.cancel_notice_hours,
             allow_retain=business.cancel_allow_retain,
@@ -54,16 +57,6 @@ def business_out(db: Session, business: Business) -> BusinessOut:
         ),
         receptionist_active=receptionist.is_active if receptionist else False,
     )
-
-
-def set_working_hours(db: Session, business: Business, week: list[DayHours | None]) -> None:
-    business.hours.clear()
-    db.flush()  # delete old rows before inserting rows with the same (business_id, weekday) keys
-    for weekday, day in enumerate(week):
-        if day:
-            business.hours.append(
-                BusinessHours(weekday=weekday, opens_at=time.fromisoformat(day.open), closes_at=time.fromisoformat(day.close))
-            )
 
 
 def update_business(db: Session, business: Business, patch: BusinessPatch) -> None:
@@ -80,7 +73,7 @@ def update_business(db: Session, business: Business, patch: BusinessPatch) -> No
             setattr(business, field, value or None)
 
     if "working_hours" in sent and patch.working_hours is not None:
-        set_working_hours(db, business, patch.working_hours)
+        replace_week(db, business.hours, patch.working_hours, BusinessHours)
 
     if "cancellation_policy" in sent and patch.cancellation_policy is not None:
         p = patch.cancellation_policy

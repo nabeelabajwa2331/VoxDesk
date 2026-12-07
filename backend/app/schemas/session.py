@@ -7,21 +7,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import BaseModel, Field, field_validator
 
 from app.db.enums import DateFormat, NotifyChannel, Plan, UserRole
-from app.schemas.common import CamelModel
-
-HHMM = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
-
-
-class DayHours(CamelModel):
-    open: str
-    close: str
-
-    @field_validator("open", "close")
-    @classmethod
-    def _hhmm(cls, v: str) -> str:
-        if not HHMM.match(v):
-            raise ValueError("Use 24-hour HH:MM times.")
-        return v
+from app.schemas.common import OMIT_IF_NONE, CamelModel, DayHours, WeeklyHours
 
 
 class CancellationPolicy(CamelModel):
@@ -65,7 +51,7 @@ class BusinessPatch(CamelModel):
     currency: str | None = None
     locale: str | None = Field(default=None, max_length=16)
     date_format: DateFormat | None = None
-    working_hours: list[DayHours | None] | None = None
+    working_hours: WeeklyHours | None = None
     cancellation_policy: CancellationPolicy | None = None
     notifications: NotificationPreferences | None = None
     receptionist_active: bool | None = None
@@ -105,18 +91,6 @@ class BusinessPatch(CamelModel):
             raise ValueError("Use a three-letter code such as PKR.")
         return v
 
-    @field_validator("working_hours")
-    @classmethod
-    def _hours(cls, v: list[DayHours | None] | None) -> list[DayHours | None] | None:
-        if v is None:
-            return v
-        if len(v) != 7:
-            raise ValueError("Send one entry per weekday, Sunday first.")
-        for day in v:
-            if day and day.close <= day.open:
-                raise ValueError("Closing time must be after opening time.")
-        return v
-
 
 class UserOut(CamelModel):
     id: uuid.UUID
@@ -125,7 +99,7 @@ class UserOut(CamelModel):
     email: str
     phone: str
     role: UserRole
-    staff_id: uuid.UUID | None = Field(default=None, exclude_if=lambda v: v is None)
+    staff_id: uuid.UUID | None = Field(**OMIT_IF_NONE)
 
 
 class SessionOut(CamelModel):
