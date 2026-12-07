@@ -3,16 +3,11 @@
 import os
 from collections.abc import Iterator
 from functools import lru_cache
-from pathlib import Path
 
-from dotenv import load_dotenv
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
 
-BACKEND_DIR = Path(__file__).resolve().parents[2]
-
-# Variables already set in the shell win over backend/.env.
-load_dotenv(BACKEND_DIR / ".env", override=False)
+import app.core.config  # noqa: F401  loads backend/.env (shell variables win)
 
 
 def get_database_url() -> str:
@@ -28,7 +23,10 @@ def get_database_url() -> str:
 @lru_cache(maxsize=1)
 def get_engine() -> Engine:
     """Created on first use, so importing models never needs a database."""
-    return create_engine(get_database_url(), pool_pre_ping=True)
+    # connect_timeout: fail fast (and let /api/health answer 503) when PostgreSQL is down,
+    # instead of blocking a worker on the OS-level TCP retry.
+    timeout = int(os.environ.get("DATABASE_CONNECT_TIMEOUT", "5"))
+    return create_engine(get_database_url(), pool_pre_ping=True, connect_args={"connect_timeout": timeout})
 
 
 @lru_cache(maxsize=1)

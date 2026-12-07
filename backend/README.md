@@ -37,6 +37,17 @@ Preview the SQL without a database: `.venv\Scripts\alembic upgrade head --sql`.
 
 App code gets a session with `get_db()` (a FastAPI dependency) or `new_session()` from `app.db`.
 
+## Run the API
+
+```powershell
+.venv\Scripts\uvicorn app.main:app --reload --port 8000
+```
+
+- `GET http://localhost:8000/api/health` returns `{"status":"ok","database":"ok"}`, or 503 when PostgreSQL is unreachable.
+- Interactive docs: http://localhost:8000/api/docs
+- All routes live under `/api`, which is what the frontend's Vite dev proxy (`VITE_DEV_API_PROXY`) forwards to.
+- `CORS_ORIGINS` (comma-separated) lists browser origins allowed to call the API with cookies; it only matters when the frontend is served from another origin.
+
 ## Rules enforced by the database
 
 - **Tenant isolation:** child rows reference `(id, business_id)` of their parent, so a row can never point at another business's data.
