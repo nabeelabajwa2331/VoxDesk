@@ -27,7 +27,6 @@ from app.services.feed import notify_staff_member
 
 MAX_LIST = 1000
 OVERLAP_CONSTRAINT = "ex_appointments_staff_no_overlap"
-IDEMPOTENCY_PK = "pk_idempotency_keys"
 UPCOMING = (AppointmentStatus.PENDING, AppointmentStatus.CONFIRMED)
 
 SLOT_TAKEN = "That time is no longer available. Pick another slot."
@@ -140,20 +139,27 @@ def _remember(db: Session, ctx: AuthContext, operation: str, key: str | None, re
         db.add(IdempotencyKey(business_id=ctx.business_id, operation=operation, key=key, user_id=ctx.user.id, resource_id=resource_id))
 
 
-def _commit_write(db: Session, ctx: AuthContext, operation: str, key: str | None) -> uuid.UUID | None:
-    """Commit; translate races into the right answer. Returns a replayed id if another
-    request with the same key won, else None."""
-    try:
-        db.commit()
-        return None
-    except IntegrityError as exc:
-        db.rollback()
-        name = _constraint(exc)
-        if name == OVERLAP_CONSTRAINT:
-            raise _slot_unavailable() from None
-        if name == IDEMPOTENCY_PK and (replay := _replayed(db, ctx, operation, key)):
-            return replay
-        raise
+def _write_conflict(db: Session, ctx: AuthContext, operation: str, key: str | None, exc: IntegrityError) -> uuid.UUID:
+    """Translate an IntegrityError from a racing booking write. The violation can surface at
+    any flush (explicit, autoflush or commit), so callers wrap the whole write.
+
+    If a request with the same Idempotency-Key won, return its resource id (the loser may
+    have hit either the key's primary key or the overlap constraint). A slot taken by a
+    different request is a 409. Anything else is re-raised."""
+    db.rollback()
+    if replay := _replayed(db, ctx, operation, key):
+        return replay
+    if _constraint(exc) == OVERLAP_CONSTRAINT:
+        raise _slot_unavailable() from None
+    raise exc
+
+
+def _replay_or_slot_taken(db: Session, ctx: AuthContext, operation: str, key: str | None) -> AppointmentOut:
+    """The slot looks taken. It may be taken by an earlier request with this same key that
+    committed after our first replay check (a client retry racing its original), so look again."""
+    if replay := _replayed(db, ctx, operation, key):
+        return get_appointment(db, ctx, replay)
+    raise _slot_unavailable()
 
 
 def _bookable_staff(db: Session, ctx: AuthContext, staff_id: uuid.UUID, service: Service) -> Staff:
@@ -180,7 +186,7 @@ def create_appointment(db: Session, ctx: AuthContext, body: AppointmentCreate, k
         raise validation(f"{service.name} is not offered right now.", {"serviceId": "This service is turned off."})
     staff = _bookable_staff(db, ctx, body.staff_id, service)
     if not is_slot_free(db, ctx.business, service, staff.id, body.start):
-        raise _slot_unavailable()
+        return _replay_or_slot_taken(db, ctx, op, key)
 
     appt = Appointment(
         business_id=ctx.business_id,
@@ -195,17 +201,20 @@ def create_appointment(db: Session, ctx: AuthContext, body: AppointmentCreate, k
         notes=body.notes,
         created_by_user_id=ctx.user.id,
     )
-    db.add(appt)
-    db.flush()
-    _remember(db, ctx, op, key, appt.id)
-    log_activity(
-        db, ctx, ActivityKind.BOOKED, f"Booked: {service.name} with {first_name(staff.name)} for {customer.name}", appt.id, customer.id
-    )
-    notify_staff_member(
-        db, ctx.business_id, staff.id, "New booking", f"{service.name} for {customer.name}, {_local(ctx, appt.starts_at)}.", STAFF_HREF
-    )
-    replay = _commit_write(db, ctx, op, key)
-    return get_appointment(db, ctx, replay or appt.id)
+    try:
+        db.add(appt)
+        db.flush()
+        _remember(db, ctx, op, key, appt.id)
+        log_activity(
+            db, ctx, ActivityKind.BOOKED, f"Booked: {service.name} with {first_name(staff.name)} for {customer.name}", appt.id, customer.id
+        )
+        notify_staff_member(
+            db, ctx.business_id, staff.id, "New booking", f"{service.name} for {customer.name}, {_local(ctx, appt.starts_at)}.", STAFF_HREF
+        )
+        db.commit()
+    except IntegrityError as exc:
+        return get_appointment(db, ctx, _write_conflict(db, ctx, op, key, exc))
+    return get_appointment(db, ctx, appt.id)
 
 
 def reschedule_appointment(db: Session, ctx: AuthContext, appointment_id: uuid.UUID, body: RescheduleIn, key: str | None) -> AppointmentOut:
@@ -220,22 +229,25 @@ def reschedule_appointment(db: Session, ctx: AuthContext, appointment_id: uuid.U
     staff = _bookable_staff(db, ctx, body.staff_id, service)
     duration = appt.ends_at - appt.starts_at
     if not is_slot_free(db, ctx.business, service, staff.id, body.start, exclude_appointment_id=appt.id, duration=duration):
-        raise _slot_unavailable()
+        return _replay_or_slot_taken(db, ctx, op, key)
 
     previous_staff_id = appt.staff_id
-    appt.starts_at, appt.ends_at = body.start, body.start + duration
-    appt.staff_id = staff.id
-    appt.status = AppointmentStatus.CONFIRMED
-    _remember(db, ctx, op, key, appt.id)
-    customer = db.get(Customer, appt.customer_id)
-    log_activity(db, ctx, ActivityKind.RESCHEDULED, f"Moved: {customer.name} to a new time", appt.id, customer.id)
-    when = _local(ctx, appt.starts_at)
-    notify_staff_member(db, ctx.business_id, staff.id, "Appointment moved", f"{service.name} for {customer.name} is now {when}.", STAFF_HREF)
-    if previous_staff_id != staff.id:
-        notify_staff_member(
-            db, ctx.business_id, previous_staff_id, "Appointment reassigned", f"{service.name} for {customer.name} moved to {staff.name}.", STAFF_HREF
-        )
-    _commit_write(db, ctx, op, key)
+    try:
+        appt.starts_at, appt.ends_at = body.start, body.start + duration
+        appt.staff_id = staff.id
+        appt.status = AppointmentStatus.CONFIRMED
+        _remember(db, ctx, op, key, appt.id)
+        customer = db.get(Customer, appt.customer_id)
+        log_activity(db, ctx, ActivityKind.RESCHEDULED, f"Moved: {customer.name} to a new time", appt.id, customer.id)
+        when = _local(ctx, appt.starts_at)
+        notify_staff_member(db, ctx.business_id, staff.id, "Appointment moved", f"{service.name} for {customer.name} is now {when}.", STAFF_HREF)
+        if previous_staff_id != staff.id:
+            notify_staff_member(
+                db, ctx.business_id, previous_staff_id, "Appointment reassigned", f"{service.name} for {customer.name} moved to {staff.name}.", STAFF_HREF
+            )
+        db.commit()
+    except IntegrityError as exc:
+        return get_appointment(db, ctx, _write_conflict(db, ctx, op, key, exc))
     return get_appointment(db, ctx, appt.id)
 
 
