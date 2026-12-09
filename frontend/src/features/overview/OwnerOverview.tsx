@@ -20,8 +20,8 @@ import { DayList } from './DayList';
 type Period = Extract<PeriodId, 'today' | 'week' | 'month'>;
 const PERIOD_TEXT: Record<Period, { label: string; prev: string }> = {
   today: { label: 'Today', prev: 'the day before' },
-  week: { label: 'This week so far', prev: 'the week before' },
-  month: { label: 'This month so far', prev: 'the month before' },
+  week: { label: 'This week', prev: 'the week before' },
+  month: { label: 'This month', prev: 'the month before' },
 };
 
 export function OwnerOverview() {

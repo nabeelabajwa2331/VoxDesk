@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { api } from '../../api';
 import { useQuery } from '../../lib/query';
-import { addDays, startOfMonth, startOfWeek, todayKey } from '../../lib/time';
+import { addDays, daysInMonth, startOfMonth, startOfWeek, todayKey } from '../../lib/time';
 import type { Analytics } from '../../types/domain';
 import { useFormat, useSession } from '../auth/AuthProvider';
 import { Card, CardHeader, Kpi, KpiGrid } from '../../components/ui/Card';
@@ -12,10 +12,12 @@ import { BarChart, Meter } from './BarChart';
 
 export type PeriodId = 'today' | 'week' | 'month' | '30d';
 
+/** The whole week or month, upcoming days included, so bookings made for later in the
+ *  period (e.g. by the AI receptionist for tomorrow) count straight away. */
 export function periodRange(period: PeriodId, today: string) {
   if (period === 'today') return { from: today, to: today };
-  if (period === 'week') return { from: startOfWeek(today), to: today };
-  if (period === 'month') return { from: startOfMonth(today), to: today };
+  if (period === 'week') return { from: startOfWeek(today), to: addDays(startOfWeek(today), 6) };
+  if (period === 'month') return { from: startOfMonth(today), to: `${today.slice(0, 7)}-${String(daysInMonth(today)).padStart(2, '0')}` };
   return { from: addDays(today, -29), to: today };
 }
 
