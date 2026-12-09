@@ -80,6 +80,8 @@ export const httpApi: VoxDeskApi = {
     signUp: (input) => post('/auth/signup', input),
     resendVerification: (email) => post('/auth/resend-verification', { email }),
     verifyEmail: (token) => post('/auth/verify-email', { token }),
+    forgotPassword: (email) => post('/auth/forgot-password', { email }),
+    resetPassword: (token, password) => post('/auth/reset-password', { token, password }),
   },
   team: {
     get: () => get('/team'),

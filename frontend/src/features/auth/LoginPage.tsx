@@ -69,6 +69,9 @@ export function LoginPage() {
             onChange={(e) => setPassword(e.target.value)}
             required
           />
+          <Link to="/forgot-password" className="-mt-2 self-start type-body-sm">
+            Forgot password?
+          </Link>
           <Button type="submit" variant="primary" loading={pending}>
             Sign in
           </Button>

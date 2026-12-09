@@ -20,7 +20,7 @@ from app.core.config import get_settings
 from app.core.mailer import Mail
 from app.core.security import MIN_PASSWORD_LENGTH, hash_password, hash_token, new_session_token
 from app.db.enums import UserRole
-from app.models import Business, BusinessHours, BusinessMembership, EmailToken, User
+from app.models import Business, BusinessHours, BusinessMembership, EmailToken, User, UserSession
 from app.services.auth import AuthContext, _usable_membership, open_session
 from app.services.business import default_receptionist_config
 from app.services.common import now_utc
@@ -135,7 +135,7 @@ def signup(db: Session, *, business_name: str, owner_name: str, email: str, pass
     except IntegrityError:  # the same email signed up a moment ago
         db.rollback()
         existing = find_user(db, email)
-        return _for_existing(db, existing) if existing else emails.already_registered(email, f"{get_settings().app_base_url}/login")
+        return _for_existing(db, existing) if existing else _already_registered(email)
     link = _verify_link(db, user)
     db.commit()
     return emails.verify_email(email, owner_name, business.name, link)
@@ -146,7 +146,12 @@ def _for_existing(db: Session, user: User) -> Mail:
         link = _verify_link(db, user)
         db.commit()
         return emails.verify_email(user.email, user.name, _owner_business_name(db, user), link)
-    return emails.already_registered(user.email, f"{get_settings().app_base_url}/login")
+    return _already_registered(user.email)
+
+
+def _already_registered(email: str) -> Mail:
+    base = get_settings().app_base_url
+    return emails.already_registered(email, f"{base}/login", f"{base}/forgot-password")
 
 
 def resend_verification(db: Session, email: str) -> Mail | None:
@@ -181,4 +186,61 @@ def verify_email(db: Session, token: str, ip: str | None, user_agent: str | None
     if membership is None:
         db.commit()
         raise ApiError(403, "FORBIDDEN", "Your account is not linked to an active business.")
+    return open_session(db, user, membership, ip, user_agent)
+
+
+# --- Forgot password -------------------------------------------------------------------
+
+RESET_TTL = timedelta(hours=1)
+
+
+def _retire_tokens(db: Session, user_id, purpose: str) -> None:
+    db.execute(
+        update(EmailToken)
+        .where(EmailToken.user_id == user_id, EmailToken.purpose == purpose, EmailToken.used_at.is_(None))
+        .values(used_at=now_utc())
+    )
+
+
+def request_reset(db: Session, email: str) -> Mail | None:
+    """A reset link for an active account; nothing otherwise (the caller answers the same
+    either way, so this can't reveal who has an account). Commits."""
+    try:
+        email = normalize_email(email)
+    except OnboardingError:
+        return None
+    user = find_user(db, email)
+    if user is None or not user.is_active:
+        return None
+    _retire_tokens(db, user.id, "RESET_PASSWORD")
+    token = new_session_token()
+    db.add(EmailToken(user_id=user.id, purpose="RESET_PASSWORD", token_hash=hash_token(token), expires_at=now_utc() + RESET_TTL))
+    db.commit()
+    return emails.reset_password(user.email, user.name, f"{get_settings().app_base_url}/reset-password/{token}")
+
+
+def reset_password(db: Session, token: str, password: str, ip: str | None, user_agent: str | None) -> tuple[AuthContext, str]:
+    """Set the new password, sign the user out everywhere, then sign them in here."""
+    check_password(password)
+    now = now_utc()
+    row = db.scalars(
+        select(EmailToken).where(EmailToken.token_hash == hash_token(token), EmailToken.purpose == "RESET_PASSWORD").with_for_update()
+    ).first()
+    if row is None or row.used_at is not None or row.expires_at <= now:
+        raise ApiError(400, "INVALID_LINK", BAD_LINK)
+    user = db.get(User, row.user_id)
+    if user is None or not user.is_active:
+        raise ApiError(400, "INVALID_LINK", BAD_LINK)
+
+    user.password_hash = hash_password(password)
+    if user.email_verified_at is None:
+        user.email_verified_at = now  # the link reached their inbox
+    _retire_tokens(db, user.id, "RESET_PASSWORD")  # includes this one
+    memberships = select(BusinessMembership.id).where(BusinessMembership.user_id == user.id)
+    db.execute(update(UserSession).where(UserSession.membership_id.in_(memberships), UserSession.revoked_at.is_(None)).values(revoked_at=now))
+
+    membership = _usable_membership(db, user)
+    if membership is None:
+        db.commit()
+        raise ApiError(403, "FORBIDDEN", "Your password was changed, but your account isn't linked to an active business.")
     return open_session(db, user, membership, ip, user_agent)

@@ -9,7 +9,7 @@ from app.core import mailer, ratelimit
 from app.core.config import get_settings
 from app.db import get_db
 from app.schemas.session import ChangePasswordIn, LoginIn, SessionOut, UserOut
-from app.schemas.team import EmailIn, MessageOut, SignupIn, TokenIn
+from app.schemas.team import EmailIn, MessageOut, ResetPasswordIn, SignupIn, TokenIn
 from app.services import auth as auth_service
 from app.services import onboarding
 from app.services.auth import AuthContext
@@ -112,6 +112,28 @@ def resend_verification(body: EmailIn, request: Request, background: BackgroundT
     if mail is not None:
         background.add_task(mailer.send, mail)
     return MessageOut(message=CHECK_EMAIL)
+
+
+@router.post("/forgot-password", response_model=MessageOut, status_code=202)
+def forgot_password(body: EmailIn, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)) -> MessageOut:
+    """Same answer whether or not the email has an account."""
+    ip = _client_ip(request) or "unknown"
+    ratelimit.check(f"forgot:ip:{ip}", limit=10, window_seconds=3600)
+    ratelimit.check(f"forgot:email:{body.email.strip().lower()}", limit=3, window_seconds=3600)
+    mail = onboarding.request_reset(db, body.email)
+    if mail is not None:
+        background.add_task(mailer.send, mail)
+    return MessageOut(message="Check your email. If an account uses this address, we've sent a link to reset the password.")
+
+
+@router.post("/reset-password", response_model=SessionOut)
+def reset_password(body: ResetPasswordIn, request: Request, response: Response, db: Session = Depends(get_db)) -> SessionOut:
+    ratelimit.check(f"reset:ip:{_client_ip(request) or 'unknown'}", limit=20, window_seconds=3600)
+    try:
+        ctx, token = onboarding.reset_password(db, body.token, body.password, _client_ip(request), request.headers.get("user-agent"))
+    except onboarding.OnboardingError as exc:
+        raise validation("Please fix the highlighted fields.", {"password": str(exc)}) from None
+    return _start_session(request, response, db, ctx, token)
 
 
 @router.post("/verify-email", response_model=SessionOut)

@@ -102,6 +102,10 @@ export interface VoxDeskApi {
     resendVerification(email: string): Promise<EmailSent>;
     /** Uses the emailed confirmation link and signs the owner in. */
     verifyEmail(token: string): Promise<Session>;
+    /** Emails a reset link if the address has an account; the same answer either way. */
+    forgotPassword(email: string): Promise<EmailSent>;
+    /** Uses the emailed reset link: signs out every other session and signs in here. */
+    resetPassword(token: string, password: string): Promise<Session>;
   };
   team: {
     get(): Promise<Team>;

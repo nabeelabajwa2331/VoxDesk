@@ -30,6 +30,8 @@ const DemoStripePage = page(() => import('../features/billing/DemoStripePage'), 
 const SignUpPage = page(() => import('../features/auth/SignUpPage'), 'SignUpPage');
 const VerifyEmailPage = page(() => import('../features/auth/VerifyEmailPage'), 'VerifyEmailPage');
 const AcceptInvitePage = page(() => import('../features/auth/AcceptInvitePage'), 'AcceptInvitePage');
+const ForgotPasswordPage = page(() => import('../features/auth/ForgotPasswordPage'), 'ForgotPasswordPage');
+const ResetPasswordPage = page(() => import('../features/auth/ResetPasswordPage'), 'ResetPasswordPage');
 
 const AppointmentsModule = () => import('../features/appointments/AppointmentsPage');
 const ManageAppointments = lazy(async () => {
@@ -66,6 +68,8 @@ export const router = createBrowserRouter([
   { path: '/signup', element: <SignUpPage /> },
   { path: '/verify-email/:token', element: <VerifyEmailPage /> },
   { path: '/invite/:token', element: <AcceptInvitePage /> },
+  { path: '/forgot-password', element: <ForgotPasswordPage /> },
+  { path: '/reset-password/:token', element: <ResetPasswordPage /> },
   ...(USING_MOCKS ? [{ path: '/demo-stripe', element: <DemoStripePage /> }] : []),
   {
     element: (

@@ -48,6 +48,7 @@ const payments = new Map<string, Payment[]>();
 // Sign-up and team (demo): emails aren't sent; their links are returned as `demoLink`.
 const unverifiedUsers = new Set<string>();
 const verifyTokens = new Map<string, string>(); // token -> user id
+const resetTokens = new Map<string, string>(); // token -> user id
 const removedUsers = new Set<string>();
 interface DemoInvite extends Invitation {
   businessId: string;
@@ -466,6 +467,26 @@ export const mockApi: VoxDeskApi = {
       const token = demoToken();
       verifyTokens.set(token, user.id);
       return { message, demoLink: `/verify-email/${token}` };
+    },
+    async forgotPassword(email) {
+      await delay(null, 300);
+      const message = "Check your email. If an account uses this address, we've sent a link to reset the password.";
+      const user = data().users.find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
+      if (!user || removedUsers.has(user.id)) return { message };
+      for (const [t, id] of resetTokens) if (id === user.id) resetTokens.delete(t);
+      const token = demoToken();
+      resetTokens.set(token, user.id);
+      return { message, demoLink: `/reset-password/${token}` };
+    },
+    async resetPassword(token, password) {
+      await delay(null, 300);
+      const user = data().users.find((u) => u.id === resetTokens.get(token));
+      if (!user) fail(400, 'INVALID_LINK', 'This link is invalid or has expired.');
+      if (password.length < 8) fail(422, 'VALIDATION', 'Please fix the highlighted fields.', { password: 'Use at least 8 characters.' });
+      resetTokens.delete(token);
+      passwords.set(user.id, password);
+      unverifiedUsers.delete(user.id);
+      return sessionFor(user);
     },
     async verifyEmail(token) {
       await delay(null, 300);

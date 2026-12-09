@@ -25,6 +25,11 @@ class TokenIn(CamelModel):
     token: str = Field(min_length=10, max_length=200)
 
 
+class ResetPasswordIn(CamelModel):
+    token: str = Field(min_length=10, max_length=200)
+    password: str = Field(max_length=1024)
+
+
 class MessageOut(CamelModel):
     message: str
 

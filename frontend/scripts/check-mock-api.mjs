@@ -184,6 +184,19 @@ await api.team.setMemberActive(zara.id, false);
 await api.auth.logout();
 ok((await code(api.auth.login('desk@glow.pk', 'desk-pass-1'))) === 'FORBIDDEN', 'removed member cannot sign in');
 
+console.log('forgot password (demo)');
+const unknown = await api.auth.forgotPassword('nobody@nowhere.pk');
+const known = await api.auth.forgotPassword('hira@glow.pk');
+ok(unknown.message === known.message && !unknown.demoLink && known.demoLink?.startsWith('/reset-password/'), 'same answer for unknown emails; link only for real ones');
+const resetToken = known.demoLink.split('/').pop();
+ok((await code(api.auth.resetPassword(resetToken, 'short'))) === 'VALIDATION', 'short new password rejected');
+const resetSession = await api.auth.resetPassword(resetToken, 'glow-new-pass-2');
+ok(resetSession.user.email === 'hira@glow.pk', 'reset signs the owner in');
+ok((await code(api.auth.resetPassword(resetToken, 'glow-new-pass-3'))) === 'INVALID_LINK', 'reset link works once');
+await api.auth.logout();
+ok((await code(api.auth.login('hira@glow.pk', 'glow-pass-1'))) === 'UNAUTHENTICATED', 'old password no longer works');
+ok((await api.auth.login('hira@glow.pk', 'glow-new-pass-2')).user.role === 'OWNER', 'new password works');
+
 console.log(`\n${pass} passed, ${fail} failed`);
 await server.close();
 process.exit(fail ? 1 : 0);

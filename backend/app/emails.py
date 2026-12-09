@@ -42,19 +42,40 @@ def verify_email(to: str, name: str, business_name: str, url: str) -> Mail:
     )
 
 
-def already_registered(to: str, login_url: str) -> Mail:
+def already_registered(to: str, login_url: str, forgot_url: str) -> Mail:
     return Mail(
         to=to,
         subject="You already have a VoxDesk AI account",
         text=(
             "Someone (hopefully you) tried to create a VoxDesk AI account with this email, but it already has one.\n\n"
-            f"Sign in here: {login_url}\n\nIf this wasn't you, you can ignore this email; nothing has changed."
+            f"Sign in here: {login_url}\nForgot your password? Reset it here: {forgot_url}\n\n"
+            "If this wasn't you, you can ignore this email; nothing has changed."
         ),
         html=_html(
             "You already have an account",
-            ["Someone (hopefully you) tried to create a VoxDesk AI account with this email, but it already has one."],
+            [
+                "Someone (hopefully you) tried to create a VoxDesk AI account with this email, but it already has one.",
+                f'Forgot your password? <a href="{escape(forgot_url)}">Reset it here</a>.',
+            ],
             ("Sign in", login_url),
             "If this wasn't you, you can ignore this email; nothing has changed.",
+        ),
+    )
+
+
+def reset_password(to: str, name: str, url: str) -> Mail:
+    return Mail(
+        to=to,
+        subject="Reset your VoxDesk AI password",
+        text=(
+            f"Hi {name},\n\nUse this link to choose a new password:\n\n{url}\n\n"
+            "It works once and expires in 1 hour. If you didn't ask for this, ignore this email; your password stays the same."
+        ),
+        html=_html(
+            "Reset your password",
+            [f"Hi {escape(name)},", "Use the button below to choose a new password."],
+            ("Choose a new password", url),
+            "It works once and expires in 1 hour. If you didn't ask for this, ignore this email; your password stays the same.",
         ),
     )
 
