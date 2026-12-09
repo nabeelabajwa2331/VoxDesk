@@ -272,7 +272,29 @@ def _booking_blocked(salon: Salon) -> str | None:
     return None
 
 
-def check_availability(db: Session, salon: Salon, service_id: str, day: str, staff_id: str | None = None) -> dict:
+def _minutes(hhmm: str) -> int | None:
+    try:
+        h, m = hhmm.strip().split(":")
+        return int(h) * 60 + int(m) if 0 <= int(h) < 24 and 0 <= int(m) < 60 else None
+    except ValueError:
+        return None
+
+
+def _pick_times(times: list[dict], around: int | None) -> list[dict]:
+    """At most MAX_SLOTS_OFFERED times: the ones closest to the caller's preferred time, or else
+    a spread over the whole day (the first few would hide every afternoon and evening slot)."""
+    if len(times) <= MAX_SLOTS_OFFERED:
+        return times
+    if around is not None:
+        closest = sorted(times, key=lambda t: abs(_minutes(t["time"]) - around))[:MAX_SLOTS_OFFERED]
+        return sorted(closest, key=lambda t: t["time"])
+    step = (len(times) - 1) / (MAX_SLOTS_OFFERED - 1)
+    return [times[round(i * step)] for i in range(MAX_SLOTS_OFFERED)]
+
+
+def check_availability(
+    db: Session, salon: Salon, service_id: str, day: str, staff_id: str | None = None, preferred_time: str | None = None
+) -> dict:
     if blocked := _booking_blocked(salon):
         return _err(blocked)
     service = _service(salon, service_id)
@@ -306,11 +328,18 @@ def check_availability(db: Session, salon: Salon, service_id: str, day: str, sta
             continue
         seen.add(label)
         times.append({"time": label, "staff_id": str(slot.staff_id), "staff_name": slot.staff_name})
-        if len(times) >= MAX_SLOTS_OFFERED:
-            break
     if not times:
         return {"ok": True, "date": wanted.isoformat(), "service": service["name"], "times": [], "note": "No free times that day. Suggest another day."}
-    return {"ok": True, "date": wanted.isoformat(), "service": service["name"], "duration_min": service["duration_min"], "times": times}
+    around = _minutes(preferred_time) if preferred_time else None
+    result = {"ok": True, "date": wanted.isoformat(), "service": service["name"], "duration_min": service["duration_min"]}
+    result["first_free"], result["last_free"] = times[0]["time"], times[-1]["time"]
+    result["times"] = _pick_times(times, around)
+    if len(times) > len(result["times"]):
+        result["note"] = (
+            f"These are the free times closest to {preferred_time}." if around is not None
+            else "A sample across the day; other times in between may be free. Pass preferred_time to check a specific time."
+        )
+    return result
 
 
 def _customer_for(db: Session, salon: Salon, name: str, phone: str) -> Customer:

@@ -38,7 +38,11 @@ def test_language_model_follows_llm_provider():
     from voice_agent.agent import _llm
 
     s = replace(get_settings(), google_api_key="test-key", openai_api_key="test-key")
-    assert isinstance(_llm(replace(s, llm_provider="gemini")), google.LLM)
+    from livekit.agents.llm import FallbackAdapter
+
+    assert isinstance(_llm(replace(s, llm_provider="gemini", gemini_model="gemini-3.5-flash")), google.LLM)
+    chain = _llm(replace(s, llm_provider="gemini", gemini_model="gemini-3.5-flash-lite, gemini-3.5-flash"))
+    assert isinstance(chain, FallbackAdapter) and [m.model for m in chain._llm_instances] == ["gemini-3.5-flash-lite", "gemini-3.5-flash"]
     assert isinstance(_llm(replace(s, llm_provider="openai")), openai.LLM)
     try:
         _llm(replace(s, llm_provider="nope"))

@@ -146,6 +146,21 @@ def test_availability_respects_notice_and_max_days(db, salon):
     assert all(t["time"] >= earliest for t in today.get("times", []))
 
 
+def test_availability_reaches_the_evening(db, salon):
+    """Real failure from a test call: only the first 12 slots (10:00-12:45) were offered, so the
+    agent told a caller asking for 6:30 PM that the evening was full."""
+    full = rx.check_availability(db, load(db, salon), salon.service_id, tomorrow())
+    assert full["last_free"] > "17:00", full  # the day really has evening slots
+    spread = [t["time"] for t in full["times"]]
+    assert len(spread) == rx.MAX_SLOTS_OFFERED and spread[0] == full["first_free"] and spread[-1] == full["last_free"]
+    assert "note" in full
+
+    evening = rx.check_availability(db, load(db, salon), salon.service_id, tomorrow(), preferred_time="18:30")
+    times = [t["time"] for t in evening["times"]]
+    assert "18:30" in times and all(t >= "15:00" for t in times) and times == sorted(times)
+    assert rx.check_availability(db, load(db, salon), salon.service_id, tomorrow(), preferred_time="6:30 PM")["ok"]  # unparseable: ignored
+
+
 def test_unknown_or_foreign_service_is_refused(db, salon, make_tenant):
     other = make_tenant()
     foreign = Service(business_id=other.business_id, name="Facial", duration_min=60, price=Decimal("3000"))

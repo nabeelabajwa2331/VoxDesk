@@ -20,6 +20,7 @@ from livekit.agents import (
     RunContext,
     function_tool,
 )
+from livekit.agents import llm
 from livekit.agents.llm import ChatMessage
 from livekit.agents.types import APIConnectOptions
 from livekit.agents.voice.agent_session import SessionConnectOptions
@@ -77,15 +78,19 @@ class Receptionist(Agent):
             return {"ok": False, "error": "Something went wrong on our side. Offer to take a message."}
 
     @function_tool()
-    async def check_availability(self, context: RunContext, service_id: str, date: str, staff_id: str | None = None) -> dict:
+    async def check_availability(
+        self, context: RunContext, service_id: str, date: str, staff_id: str | None = None, preferred_time: str | None = None
+    ) -> dict:
         """Find free appointment times for a service on one day.
 
         Args:
             service_id: The id of the service from the services list.
             date: The day, as YYYY-MM-DD.
             staff_id: Optional id of a preferred staff member; leave empty for anyone.
+            preferred_time: The time the caller asked for, as HH:MM in 24-hour form (e.g. 18:30 for
+                6:30 PM, about 18:00 for "evening"); returns the free times closest to it.
         """
-        return await self._do(rx.check_availability, service_id, date, staff_id)
+        return await self._do(rx.check_availability, service_id, date, staff_id, preferred_time)
 
     @function_tool()
     async def book_appointment(
@@ -158,13 +163,20 @@ def _llm(s):
         return openai.LLM(**_given(model=s.openai_model, api_key=s.openai_api_key))
     if s.llm_provider == "gemini":
         thinking = {"thinking_level": s.gemini_thinking} if s.gemini_thinking else None
-        return google.LLM(**_given(model=s.gemini_model, api_key=s.google_api_key, thinking_config=thinking))
+        models = [m.strip() for m in s.gemini_model.split(",") if m.strip()]
+        llms = [google.LLM(**_given(model=m, api_key=s.google_api_key, thinking_config=thinking)) for m in models]
+        if len(llms) == 1:
+            return llms[0]
+        # The free tier allows ~20 requests a day *per model* and sometimes queues requests for
+        # many seconds: move on to the next model when one is used up, overloaded or slow, and
+        # stay there (sticky) rather than spending the quota probing the earlier ones each turn.
+        return llm.FallbackAdapter(llms, attempt_timeout=20.0, first_token_timeout=12.0, sticky=True)
     raise ValueError(f"LLM_PROVIDER must be 'gemini' or 'openai', not {s.llm_provider!r}")
 
 
-# Gemini's free tier can take 10+ seconds to start answering; the default 10 s timeout (then
-# 3 retries) would cut it off and leave the caller waiting even longer.
-CONN_OPTIONS = SessionConnectOptions(llm_conn_options=APIConnectOptions(timeout=30.0, max_retry=1))
+# A slow free-tier model can take 10+ seconds to start answering, so allow 30 s; no retries,
+# since a retry repeats the wait and spends another request of the daily quota.
+CONN_OPTIONS = SessionConnectOptions(llm_conn_options=APIConnectOptions(timeout=30.0, max_retry=0))
 
 
 def _session_components(vad=None):
