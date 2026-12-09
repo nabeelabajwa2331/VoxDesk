@@ -6,6 +6,7 @@ from datetime import datetime
 from sqlalchemy import (
     CHAR,
     CheckConstraint,
+    FetchedValue,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -43,7 +44,12 @@ class User(UUIDPk, Timestamps, Base):
 
 
 class BusinessMembership(UUIDPk, Timestamps, Base):
-    """A user's role in one business. A STAFF member is linked to exactly one staff row."""
+    """A user's role in one business, optionally linked to the bookable staff row they work as.
+
+    Contact details: users.email/phone are the login identity (one per person, across
+    businesses). staff.email/phone are what the business shows and messages. When a linked
+    member edits their own profile, the API updates both so they never drift.
+    """
 
     __tablename__ = "business_memberships"
 
@@ -64,7 +70,8 @@ class BusinessMembership(UUIDPk, Timestamps, Base):
         UniqueConstraint("staff_id"),
         UniqueConstraint("id", "business_id"),
         ForeignKeyConstraint(["staff_id", "business_id"], ["staff.id", "staff.business_id"]),
-        CheckConstraint("(role = 'STAFF') = (staff_id IS NOT NULL)", name="staff_link_matches_role"),
+        # STAFF must be linked to a staff row; an OWNER or RECEPTIONIST *may* be (bookable owner).
+        CheckConstraint("role <> 'STAFF' OR staff_id IS NOT NULL", name="staff_role_requires_staff_link"),
     )
 
 
@@ -161,4 +168,4 @@ class NotificationPreference(Base):
     cancellation: Mapped[bool]
     daily_summary: Mapped[bool]
     channel: Mapped[NotifyChannel] = mapped_column(enums.notify_channel)
-    updated_at: Mapped[datetime] = mapped_column(server_default=text("now()"), onupdate=text("now()"))
+    updated_at: Mapped[datetime] = mapped_column(server_default=text("now()"), server_onupdate=FetchedValue())

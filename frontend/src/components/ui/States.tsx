@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { LoaderCircle, TriangleAlert } from 'lucide-react';
+import { CircleCheck, LoaderCircle, TriangleAlert } from 'lucide-react';
 import { errorMessage } from '../../api/errors';
 import type { QueryResult } from '../../lib/query';
 import { cn } from '../../lib/cn';
@@ -60,9 +60,11 @@ export function Banner({ tone, children }: { tone: 'danger' | 'warning' | 'succe
     warning: 'bg-warning-bg text-warning-fg',
     success: 'bg-success-bg text-success-fg',
   };
+  const Icon = tone === 'success' ? CircleCheck : TriangleAlert;
   return (
-    <div role={tone === 'danger' ? 'alert' : 'status'} className={cn('rounded-md px-4 py-3 type-body-sm font-semibold', tones[tone])}>
-      {children}
+    <div role={tone === 'danger' ? 'alert' : 'status'} className={cn('flex items-start gap-2.5 rounded-md px-4 py-3 type-body-sm font-semibold', tones[tone])}>
+      <Icon aria-hidden="true" size={18} strokeWidth={2} className="shrink-0" />
+      <div className="min-w-0 flex-1">{children}</div>
     </div>
   );
 }

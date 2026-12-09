@@ -131,7 +131,9 @@ function ServiceFormDialog({ service, staff, onClose }: { service: Service | nul
     const local: Record<string, string> = {};
     if (!form.name.trim()) local.name = 'Enter a service name.';
     if (!Number.isFinite(form.durationMin) || form.durationMin < 5) local.durationMin = 'Use at least 5 minutes.';
+    else if (form.durationMin > 1440) local.durationMin = 'Use 24 hours or less.';
     if (!Number.isFinite(form.price) || form.price < 0) local.price = 'Enter a price of 0 or more.';
+    else if (form.price > 9_999_999_999) local.price = 'Enter a smaller price.';
     setErrors(local);
     if (Object.keys(local).length) return;
     try {
@@ -162,7 +164,7 @@ function ServiceFormDialog({ service, staff, onClose }: { service: Service | nul
     >
       <form id="service-form" onSubmit={submit} noValidate className="flex flex-col gap-4">
         {save.error !== undefined && !(isApiError(save.error) && save.error.fields) && <Banner tone="danger">{errorMessage(save.error)}</Banner>}
-        <TextField label="Service name" value={form.name} onChange={(e) => set('name', e.target.value)} error={errors.name} />
+        <TextField label="Service name" maxLength={120} value={form.name} onChange={(e) => set('name', e.target.value)} error={errors.name} />
         <TextAreaField label="Description" value={form.description} onChange={(e) => set('description', e.target.value)} rows={2} hint="The AI receptionist uses this to describe the service." />
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField label="Duration (minutes)" type="number" min={5} step={5} value={form.durationMin} onChange={(e) => set('durationMin', Number(e.target.value))} error={errors.durationMin} />

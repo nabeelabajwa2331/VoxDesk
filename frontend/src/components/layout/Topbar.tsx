@@ -5,6 +5,7 @@ import { invalidate, useQuery } from '../../lib/query';
 import { findNavItem, homePath, ROLE_LABEL } from '../../config/navigation';
 import { useAuth, useFormat, useSession } from '../../features/auth/AuthProvider';
 import { useTheme } from '../../lib/theme';
+import { useScroll } from '../../lib/useScroll';
 import { cn } from '../../lib/cn';
 import { Bell, ChevronDown, LogOut, Moon, Search, Sun } from '../icons';
 import { IconButton } from '../ui/Button';
@@ -194,9 +195,10 @@ export function Topbar() {
   const { user, business } = useSession();
   const { pathname } = useLocation();
   const current = findNavItem(user.role, pathname);
+  const scrolled = useScroll().y > 4;
 
   return (
-    <>
+    <div className={cn('sticky top-0 z-30 transition-shadow duration-200 print:hidden', scrolled && 'shadow-raised')}>
       <div className="flex min-h-16 items-center gap-3 border-b border-line bg-raised px-4 py-2 lg:hidden">
         <Link to={homePath(user.role)} className="flex-1 no-underline" aria-label="Home">
           <Wordmark size={32} />
@@ -205,7 +207,7 @@ export function Topbar() {
         <NotificationsMenu />
         <AccountMenu compact />
       </div>
-      <header className="hidden min-h-18 items-center gap-4 border-b border-line px-10 py-3 lg:flex">
+      <header className="hidden min-h-18 items-center gap-4 border-b border-line bg-surface px-10 py-3 lg:flex">
         <nav aria-label="Breadcrumb" className="flex min-w-0 flex-1 items-center gap-2 type-body-sm text-ink-muted">
           <span className="truncate">{business.name}</span>
           <span aria-hidden="true">/</span>
@@ -223,6 +225,6 @@ export function Topbar() {
         <NotificationsMenu />
         <AccountMenu />
       </header>
-    </>
+    </div>
   );
 }

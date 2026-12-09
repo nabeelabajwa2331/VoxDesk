@@ -38,8 +38,9 @@ export function Kpi({ label, value, note }: { label: string; value: ReactNode; n
 
 export function KpiGrid({ children, label }: { children: ReactNode; label: string }) {
   return (
-    <section aria-label={label} className="grid grid-cols-[repeat(auto-fit,minmax(min(220px,100%),1fr))] gap-6">
-      {children}
+    <section aria-label={label} className="@container">
+      {/* Every grid has four figures. Same 220px minimum and gap as the design, but 2 + 2 where 3 + 1 would leave one alone. */}
+      <div className="grid gap-6 @min-[464px]:grid-cols-2 @min-[952px]:grid-cols-4">{children}</div>
     </section>
   );
 }

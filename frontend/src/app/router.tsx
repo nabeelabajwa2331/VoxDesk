@@ -1,7 +1,6 @@
 import { lazy, type ComponentType, type ReactNode } from 'react';
 import { createBrowserRouter, Link, type RouteObject } from 'react-router';
 import type { Role } from '../types/domain';
-import { USING_MOCKS } from '../api';
 import { AppShell } from '../components/layout/AppShell';
 import { IntroGate, RequireAuth, RequireRole } from '../features/auth/guards';
 import { LoginPage } from '../features/auth/LoginPage';
@@ -26,7 +25,8 @@ const CancellationRequestsPage = page(() => import('../features/cancellations/Ca
 const MySchedulePage = page(() => import('../features/staff-portal/MySchedulePage'), 'MySchedulePage');
 const MyProfilePage = page(() => import('../features/staff-portal/MyProfilePage'), 'MyProfilePage');
 const IntroPage = page(() => import('../features/intro/IntroPage'), 'IntroPage');
-const DemoStripePage = page(() => import('../features/billing/DemoStripePage'), 'DemoStripePage');
+// Inside the condition, so builds without demo mode leave out this page and the mock API it imports.
+const DemoStripePage = import.meta.env.VITE_USE_MOCKS === 'true' ? page(() => import('../features/billing/DemoStripePage'), 'DemoStripePage') : null;
 const SignUpPage = page(() => import('../features/auth/SignUpPage'), 'SignUpPage');
 const VerifyEmailPage = page(() => import('../features/auth/VerifyEmailPage'), 'VerifyEmailPage');
 const AcceptInvitePage = page(() => import('../features/auth/AcceptInvitePage'), 'AcceptInvitePage');
@@ -70,7 +70,7 @@ export const router = createBrowserRouter([
   { path: '/invite/:token', element: <AcceptInvitePage /> },
   { path: '/forgot-password', element: <ForgotPasswordPage /> },
   { path: '/reset-password/:token', element: <ResetPasswordPage /> },
-  ...(USING_MOCKS ? [{ path: '/demo-stripe', element: <DemoStripePage /> }] : []),
+  ...(DemoStripePage ? [{ path: '/demo-stripe', element: <DemoStripePage /> }] : []),
   {
     element: (
       <RequireAuth>

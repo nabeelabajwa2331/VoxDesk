@@ -18,6 +18,8 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react(), tailwindcss()],
+    // Always a literal, even when unset, so builds without demo mode drop src/mocks entirely.
+    define: { 'import.meta.env.VITE_USE_MOCKS': JSON.stringify(env.VITE_USE_MOCKS ?? 'false') },
     server: apiTarget
       ? {
           proxy: {

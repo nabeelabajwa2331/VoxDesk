@@ -4,17 +4,25 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <link rel="icon" type="image/svg+xml" href="/logos/voxdesk-favicon.svg" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@600;700&display=swap"
-      rel="stylesheet"
+    <title>VoxDesk AI: AI receptionist for salons</title>
+    <meta
+      name="description"
+      content="VoxDesk AI answers salon calls in Urdu and English, books appointments from your live schedule and keeps owner, reception and staff dashboards in sync."
     />
-    <title>VoxDesk AI</title>
+    <meta property="og:title" content="VoxDesk AI: AI receptionist for salons" />
+    <meta property="og:description" content="Answers calls in Urdu and English and books appointments from your live schedule." />
+    <meta property="og:type" content="website" />
+    <meta name="theme-color" content="#f3f0eb" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#1a0f2b" media="(prefers-color-scheme: dark)" />
     <script>
+      // A saved choice wins; otherwise follow the system setting. Runs before paint, so no flash.
+      var saved = null;
       try {
-        if (localStorage.getItem('voxdesk-theme') === 'dark') document.documentElement.dataset.theme = 'dark';
+        saved = localStorage.getItem('voxdesk-theme');
       } catch (e) {}
+      if (saved === 'dark' || (saved !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+        document.documentElement.dataset.theme = 'dark';
+      }
     </script>
   </head>
   <body>

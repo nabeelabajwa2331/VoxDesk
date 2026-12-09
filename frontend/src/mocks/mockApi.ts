@@ -425,6 +425,14 @@ function computeAnalytics(business: Business, from: string, to: string): Analyti
   };
 }
 
+/** Mirrors uq_services_business_id_lower_name: one name per business, ignoring case. */
+function assertServiceNameFree(businessId: string, name: string, exceptId?: string) {
+  const wanted = name.trim().toLowerCase();
+  if (data().services.some((s) => s.businessId === businessId && s.id !== exceptId && s.name.trim().toLowerCase() === wanted)) {
+    fail(409, 'CONFLICT', 'A service with this name already exists.', { name: 'Already used by another service.' });
+  }
+}
+
 function requireText(fields: Record<string, string | undefined>) {
   const errors: Record<string, string> = {};
   for (const [k, v] of Object.entries(fields)) if (!v?.trim()) errors[k] = 'This field is required.';
@@ -803,7 +811,18 @@ export const mockApi: VoxDeskApi = {
       const { user, business } = ctx('OWNER', 'RECEPTIONIST');
       const c = findIn(data().customers, id, business.id, 'Customer');
       if (patch.name !== undefined) requireText({ name: patch.name });
-      Object.assign(c, patch);
+      if (patch.phone !== undefined) {
+        const digits = patch.phone.replace(/\D/g, '');
+        if (digits.length < 10) fail(422, 'VALIDATION', 'Please fix the highlighted fields.', { phone: 'Enter a full phone number.' });
+        if (data().customers.some((x) => x.id !== id && x.businessId === business.id && x.phone.replace(/\D/g, '') === digits)) {
+          fail(409, 'CONFLICT', 'A customer with this phone number already exists.', { phone: 'Already used by another customer.' });
+        }
+      }
+      // Like the HTTP API: a field left out (undefined) is kept, and '' clears an optional one.
+      if (patch.name !== undefined) c.name = patch.name.trim();
+      if (patch.phone !== undefined) c.phone = patch.phone.trim();
+      if (patch.email !== undefined) c.email = patch.email.trim() || undefined;
+      if (patch.notes !== undefined) c.notes = patch.notes.trim() || undefined;
       return delay(customerOut(c, user));
     },
   },
@@ -856,6 +875,7 @@ export const mockApi: VoxDeskApi = {
       if (business.plan !== 'PRO') fail(402, 'PLAN_REQUIRED', 'Services and pricing need the Pro plan.');
       requireText({ name: input.name });
       if (input.durationMin <= 0) fail(422, 'VALIDATION', 'Please fix the highlighted fields.', { durationMin: 'Enter a duration.' });
+      assertServiceNameFree(business.id, input.name);
       const record = { id: nextId('svc'), businessId: business.id, ...input };
       data().services.push(record);
       for (const s of data().staff) {
@@ -867,7 +887,10 @@ export const mockApi: VoxDeskApi = {
       const { business } = ctx('OWNER');
       if (business.plan !== 'PRO') fail(402, 'PLAN_REQUIRED', 'Services and pricing need the Pro plan.');
       const svc = findIn(data().services, id, business.id, 'Service');
-      if (patch.name !== undefined) requireText({ name: patch.name });
+      if (patch.name !== undefined) {
+        requireText({ name: patch.name });
+        assertServiceNameFree(business.id, patch.name, id);
+      }
       Object.assign(svc, patch);
       if (patch.staffIds) {
         for (const s of data().staff.filter((x) => x.businessId === business.id)) {
@@ -1072,7 +1095,8 @@ export const mockApi: VoxDeskApi = {
       if (!/^[A-Z0-9][A-Z0-9/_.-]{3,63}$/.test(reference)) fields.transactionReference = 'Enter the transaction ID / reference from your bank (4 to 64 letters or digits).';
       if (!input.payerName.trim()) fields.payerName = 'This field is required.';
       if (!input.payerBank.trim()) fields.payerBank = 'This field is required.';
-      if (!input.paidOn || input.paidOn > new Date().toISOString().slice(0, 10)) fields.paidOn = "The transfer date can't be in the future.";
+      // The salon's today, like the API: before 5 AM in Pakistan, UTC is still on yesterday.
+      if (!input.paidOn || input.paidOn > dateKey(new Date(), business.timeZone)) fields.paidOn = "The transfer date can't be in the future.";
       if (Object.keys(fields).length) fail(422, 'VALIDATION', 'Please fix the highlighted fields.', fields);
       const list = paymentsFor(business.id);
       if (list.some((p) => p.status === 'PENDING_REVIEW')) fail(409, 'CONFLICT', "A bank transfer is already waiting for review. You'll be notified once it's checked.");
@@ -1132,6 +1156,9 @@ export const mockApi: VoxDeskApi = {
       }
       if (patch.email !== undefined) {
         requireText({ email: patch.email });
+        // users.email is the login and is unique across every business (uq_users_email).
+        const taken = data().users.some((u) => u.id !== user.id && u.email.toLowerCase() === patch.email!.trim().toLowerCase());
+        if (taken) fail(409, 'CONFLICT', 'This email is already used by another account.', { email: 'Already in use.' });
         user.email = patch.email;
         s.email = patch.email;
       }

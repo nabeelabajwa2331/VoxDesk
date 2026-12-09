@@ -122,8 +122,8 @@ function NewCustomerForm({
     <form onSubmit={submit} noValidate className="flex flex-col gap-4">
       {create.error !== undefined && !isApiError(create.error, 'VALIDATION') && <Banner tone="danger">{errorMessage(create.error)}</Banner>}
       <div className="grid gap-4 sm:grid-cols-2">
-        <TextField label="Full name" value={name} onChange={(e) => setName(e.target.value)} error={errors.name} autoComplete="off" required />
-        <TextField label="Phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} error={errors.phone} placeholder="0300 123 4567" required />
+        <TextField label="Full name" maxLength={120} value={name} onChange={(e) => setName(e.target.value)} error={errors.name} autoComplete="off" required />
+        <TextField label="Phone" type="tel" maxLength={32} value={phone} onChange={(e) => setPhone(e.target.value)} error={errors.phone} placeholder="0300 123 4567" required />
       </div>
       <TextField label="Email (optional)" type="email" value={email} onChange={(e) => setEmail(e.target.value)} error={errors.email} />
       <TextAreaField label="Notes (optional)" value={notes} onChange={(e) => setNotes(e.target.value)} rows={2} hint="Visible to the staff member doing the appointment." />

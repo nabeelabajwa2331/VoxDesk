@@ -1,5 +1,6 @@
 import type { AppointmentQuery, VoxDeskApi } from './contract';
 import { ApiError, type ApiErrorCode } from './errors';
+import { notifyUnauthenticated } from './session';
 
 const BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.replace(/\/$/, '') ?? '/api';
 
@@ -50,6 +51,8 @@ async function request<T>(method: string, path: string, opts: RequestOptions = {
   if (!res.ok) {
     const p = (payload ?? {}) as { code?: ApiErrorCode; message?: string; detail?: string; fields?: Record<string, string> };
     const code = p.code ?? STATUS_CODES[res.status] ?? 'SERVER';
+    // A 401 from these two is an answer (wrong password, not signed in), not an expired session.
+    if (res.status === 401 && path !== '/auth/login' && path !== '/auth/session') notifyUnauthenticated();
     throw new ApiError(res.status, code, p.message ?? p.detail ?? 'The server could not complete the request.', p.fields);
   }
   return payload as T;
@@ -75,7 +78,14 @@ export const httpApi: VoxDeskApi = {
       }
     },
     login: (email, password) => post('/auth/login', { email, password }),
-    logout: () => post('/auth/logout'),
+    async logout() {
+      try {
+        await post('/auth/logout');
+      } catch (e) {
+        // The session has already ended, which is what signing out asks for.
+        if (!(e instanceof ApiError && e.code === 'UNAUTHENTICATED')) throw e;
+      }
+    },
     changePassword: (current, next) => post('/auth/password', { current_password: current, new_password: next }),
     signUp: (input) => post('/auth/signup', input),
     resendVerification: (email) => post('/auth/resend-verification', { email }),

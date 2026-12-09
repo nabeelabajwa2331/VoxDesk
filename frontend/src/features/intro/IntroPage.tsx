@@ -7,6 +7,9 @@ import { AiPill, Badge } from '../../components/ui/Badge';
 import { buttonClass } from '../../components/ui/Button';
 import { ThemeToggle } from '../../components/layout/Topbar';
 import { Spinner } from '../../components/ui/States';
+import { BackToTop } from '../../components/ui/BackToTop';
+import { prefersReducedMotion, useScroll } from '../../lib/useScroll';
+import { useDocumentTitle } from '../../lib/useDocumentTitle';
 import {
   Calendar,
   CalendarCheck,
@@ -50,6 +53,8 @@ function Section({ id, className, children, labelledBy }: { id: string; classNam
 export function IntroPage() {
   const scroller = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(0);
+  const { y, progress, viewport } = useScroll(scroller);
+  useDocumentTitle('VoxDesk AI: AI receptionist for salons', true);
 
   useEffect(() => {
     const root = scroller.current;
@@ -81,24 +86,47 @@ export function IntroPage() {
 
   const goTo = (i: number) => {
     const target = scroller.current?.querySelector<HTMLElement>(`#${SECTIONS[i]!.id}`);
-    target?.scrollIntoView({ behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    target?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth' });
   };
 
   return (
     <div ref={scroller} className="h-dvh snap-y snap-proximity overflow-x-hidden overflow-y-auto scroll-smooth [@media(min-width:768px)_and_(min-height:720px)]:snap-mandatory">
-      <header className="fixed inset-x-0 top-0 z-20 border-b border-line bg-surface/95">
+      <a
+        href="#welcome-title"
+        onClick={(e) => {
+          e.preventDefault();
+          goTo(0);
+          document.getElementById('welcome-title')?.focus({ preventScroll: true });
+        }}
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-raised focus:px-4 focus:py-2 focus:shadow-raised"
+      >
+        Skip to content
+      </a>
+      <header className={cn('fixed inset-x-0 top-0 z-20 border-b border-line bg-surface/95 transition-shadow duration-200 print:static print:border-0', y > 4 && 'shadow-raised')}>
         <div className="mx-auto flex min-h-16 max-w-6xl items-center gap-3 px-4 sm:px-10">
           <Link to="/" className="flex-1 no-underline" aria-label="VoxDesk AI home">
             <Wordmark size={32} />
           </Link>
           <ThemeToggle />
-          <Link to="/login" className={buttonClass('outline', 'md', 'no-underline')}>
+          <Link to="/login" className={buttonClass('outline', 'md', 'no-underline print:hidden')}>
             Sign in
           </Link>
         </div>
+        <div aria-hidden="true" className="absolute inset-x-0 -bottom-px h-[3px] print:hidden">
+          <div className="h-full origin-left bg-brand" style={{ transform: `scaleX(${progress})` }} />
+        </div>
       </header>
 
-      <nav aria-label="Sections" className="fixed top-1/2 right-3 z-20 hidden -translate-y-1/2 flex-col gap-1 md:flex lg:right-6">
+      <BackToTop
+        visible={viewport > 0 && y > viewport}
+        onClick={() => {
+          goTo(0);
+          document.getElementById('welcome-title')?.focus({ preventScroll: true });
+        }}
+        className="bottom-6"
+      />
+
+      <nav aria-label="Sections" className="fixed top-1/2 right-3 z-20 hidden -translate-y-1/2 flex-col gap-1 md:flex lg:right-6 print:hidden">
         {SECTIONS.map((s, i) => (
           <button
             key={s.id}
@@ -120,7 +148,7 @@ export function IntroPage() {
               <span data-reveal className="flex items-center gap-2 type-label text-ink-muted" style={delay(0)}>
                 <AiPill /> AI receptionist for salons
               </span>
-              <h1 id="welcome-title" data-reveal className="font-display text-[34px] leading-[40px] font-bold text-balance min-[400px]:text-[40px] min-[400px]:leading-[44px] sm:text-[56px] sm:leading-[60px]" style={delay(120)}>
+              <h1 id="welcome-title" tabIndex={-1} data-reveal className="font-display focus:outline-none text-[34px] leading-[40px] font-bold text-balance min-[400px]:text-[40px] min-[400px]:leading-[44px] sm:text-[56px] sm:leading-[60px]" style={delay(120)}>
                 Your salon’s receptionist that never misses a call.
               </h1>
               <p data-reveal className="max-w-xl type-body-lg text-ink-muted" style={delay(240)}>

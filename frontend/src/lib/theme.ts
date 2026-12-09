@@ -8,6 +8,28 @@ function read(): Theme {
   return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
 }
 
+function stored(): Theme | null {
+  try {
+    const v = localStorage.getItem(KEY);
+    return v === 'dark' || v === 'light' ? v : null;
+  } catch {
+    return null; // storage can be unavailable in private windows
+  }
+}
+
+function apply(theme: Theme) {
+  document.documentElement.dataset.theme = theme;
+  listeners.forEach((l) => l());
+}
+
+// Until the user picks a theme, follow the system setting, including when it changes.
+// index.html sets the first theme before React loads, so there is no flash.
+if (typeof window !== 'undefined' && window.matchMedia) {
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
+    if (!stored()) apply(e.matches ? 'dark' : 'light');
+  });
+}
+
 export function useTheme(): [Theme, () => void] {
   const theme = useSyncExternalStore(
     (l) => {
@@ -19,13 +41,12 @@ export function useTheme(): [Theme, () => void] {
   );
   const toggle = useCallback(() => {
     const next: Theme = read() === 'dark' ? 'light' : 'dark';
-    document.documentElement.dataset.theme = next;
     try {
       localStorage.setItem(KEY, next);
     } catch {
-      /* storage can be unavailable in private windows */
+      /* the choice then lasts for this visit only */
     }
-    listeners.forEach((l) => l());
+    apply(next);
   }, []);
   return [theme, toggle];
 }

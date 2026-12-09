@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { api, errorMessage, isApiError, USING_MOCKS } from '../../api';
 import { useMutation, useQuery } from '../../lib/query';
+import { newUuid } from '../../lib/id';
 import type { ReceptionistConfig, ReceptionistTestReply } from '../../types/domain';
 import { useAuth, useSession } from '../auth/AuthProvider';
 import { Card, CardHeader } from '../../components/ui/Card';
@@ -127,7 +128,7 @@ function ReceptionistForm({ initial }: { initial: ReceptionistConfig }) {
               <Button
                 className="self-start"
                 icon={<Plus size={20} strokeWidth={1.75} aria-hidden="true" />}
-                onClick={() => patch('faqs', [...cfg.faqs, { id: `faq-${Date.now()}`, question: '', answer: '' }])}
+                onClick={() => patch('faqs', [...cfg.faqs, { id: newUuid(), question: '', answer: '' }])}
               >
                 Add question
               </Button>

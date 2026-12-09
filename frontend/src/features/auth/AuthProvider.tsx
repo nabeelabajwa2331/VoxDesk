@@ -1,5 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { api } from '../../api';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { api, onUnauthenticated } from '../../api';
 import type { Business, Session } from '../../types/domain';
 import { createFormatter, type Formatter } from '../../lib/format';
 
@@ -8,6 +8,8 @@ type Status = 'loading' | 'authenticated' | 'anonymous' | 'error';
 interface AuthContextValue {
   status: Status;
   session: Session | null;
+  /** The session ended on the server while the app was open. */
+  expired: boolean;
   login: (email: string, password: string) => Promise<Session>;
   /** Use a session the server just opened (email confirmation link, accepted invitation). */
   adoptSession: (session: Session) => void;
@@ -23,6 +25,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [status, setStatus] = useState<Status>('loading');
   const [attempt, setAttempt] = useState(0);
+  const [expired, setExpired] = useState(false);
+  const signedIn = useRef(false);
+
+  useEffect(() => {
+    signedIn.current = session !== null;
+  }, [session]);
 
   useEffect(() => {
     let active = true;
@@ -39,20 +47,52 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [attempt]);
 
+  // A request was refused with 401. Ask the server before signing out, so a late reply to a
+  // request from an earlier session cannot end the current one.
+  useEffect(() => {
+    let checking = false;
+    return onUnauthenticated(() => {
+      if (checking || !signedIn.current) return;
+      checking = true;
+      api.auth
+        .getSession()
+        .then(
+          (s) => {
+            if (s || !signedIn.current) return;
+            setSession(null);
+            setStatus('anonymous');
+            setExpired(true);
+          },
+          () => undefined, // Could not ask. The failed request already shows its own error.
+        )
+        .finally(() => {
+          checking = false;
+        });
+    });
+  }, []);
+
   const login = useCallback(async (email: string, password: string) => {
     const s = await api.auth.login(email, password);
     setSession(s);
     setStatus('authenticated');
+    setExpired(false);
     return s;
   }, []);
 
   const adoptSession = useCallback((s: Session) => {
     setSession(s);
     setStatus('authenticated');
+    setExpired(false);
   }, []);
 
   const logout = useCallback(async () => {
-    await api.auth.logout();
+    signedIn.current = false; // Requests still in flight will get a 401; that is not an expiry.
+    try {
+      await api.auth.logout();
+    } catch (e) {
+      signedIn.current = true;
+      throw e;
+    }
     setSession(null);
     setStatus('anonymous');
   }, []);
@@ -73,8 +113,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ status, session, login, adoptSession, logout, retry, refresh, updateBusiness }),
-    [status, session, login, adoptSession, logout, retry, refresh, updateBusiness],
+    () => ({ status, session, expired, login, adoptSession, logout, retry, refresh, updateBusiness }),
+    [status, session, expired, login, adoptSession, logout, retry, refresh, updateBusiness],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

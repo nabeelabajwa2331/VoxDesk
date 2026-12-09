@@ -14,6 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError, not_found, validation
+from app.db.idempotency import idempotency_mismatch, request_fingerprint
 from app.db.enums import ActivityKind, AppointmentStatus, BookingSource, CancellationStatus, UserRole
 from app.models import Appointment, CancellationRequest, Customer, IdempotencyKey, Service, Staff, StaffService
 from app.schemas.booking import AppointmentCreate, RescheduleIn, SlotOut
@@ -127,19 +128,35 @@ def availability(
 # ---- writes ------------------------------------------------------------------------------
 
 
-def _replayed(db: Session, ctx: AuthContext, operation: str, key: str | None) -> uuid.UUID | None:
+def _fingerprint(operation: str, body, target_id: uuid.UUID | None = None) -> str:
+    """Hash of the request, stored with its Idempotency-Key (see app/db/idempotency.py)."""
+    return request_fingerprint(operation, body.model_dump(mode="json"), target_id)
+
+
+def _replayed(db: Session, ctx: AuthContext, operation: str, key: str | None, fp: str) -> uuid.UUID | None:
+    """The resource an earlier request with this key made. The same key with a different
+    request is refused rather than answered with the first request's result."""
     if not key:
         return None
     row = db.get(IdempotencyKey, (ctx.business_id, operation, key))
-    return row.resource_id if row else None
+    if row is None:
+        return None
+    if row.request_hash != fp:
+        spec = idempotency_mismatch()
+        raise ApiError(spec.status, spec.code, spec.message, spec.fields or None)
+    return row.resource_id
 
 
-def _remember(db: Session, ctx: AuthContext, operation: str, key: str | None, resource_id: uuid.UUID) -> None:
+def _remember(db: Session, ctx: AuthContext, operation: str, key: str | None, fp: str, resource_id: uuid.UUID) -> None:
     if key:
-        db.add(IdempotencyKey(business_id=ctx.business_id, operation=operation, key=key, user_id=ctx.user.id, resource_id=resource_id))
+        db.add(
+            IdempotencyKey(
+                business_id=ctx.business_id, operation=operation, key=key, user_id=ctx.user.id, resource_id=resource_id, request_hash=fp
+            )
+        )
 
 
-def _write_conflict(db: Session, ctx: AuthContext, operation: str, key: str | None, exc: IntegrityError) -> uuid.UUID:
+def _write_conflict(db: Session, ctx: AuthContext, operation: str, key: str | None, fp: str, exc: IntegrityError) -> uuid.UUID:
     """Translate an IntegrityError from a racing booking write. The violation can surface at
     any flush (explicit, autoflush or commit), so callers wrap the whole write.
 
@@ -147,17 +164,17 @@ def _write_conflict(db: Session, ctx: AuthContext, operation: str, key: str | No
     have hit either the key's primary key or the overlap constraint). A slot taken by a
     different request is a 409. Anything else is re-raised."""
     db.rollback()
-    if replay := _replayed(db, ctx, operation, key):
+    if replay := _replayed(db, ctx, operation, key, fp):
         return replay
     if _constraint(exc) == OVERLAP_CONSTRAINT:
         raise _slot_unavailable() from None
     raise exc
 
 
-def _replay_or_slot_taken(db: Session, ctx: AuthContext, operation: str, key: str | None) -> AppointmentOut:
+def _replay_or_slot_taken(db: Session, ctx: AuthContext, operation: str, key: str | None, fp: str) -> AppointmentOut:
     """The slot looks taken. It may be taken by an earlier request with this same key that
     committed after our first replay check (a client retry racing its original), so look again."""
-    if replay := _replayed(db, ctx, operation, key):
+    if replay := _replayed(db, ctx, operation, key, fp):
         return get_appointment(db, ctx, replay)
     raise _slot_unavailable()
 
@@ -187,7 +204,8 @@ def create_appointment(
     """`status=PENDING` is for bookings that reception must confirm (AI receptionist with
     "require confirmation" on); people booking in the dashboard always confirm."""
     op = "appointment.create"
-    if replay := _replayed(db, ctx, op, key):
+    fp = _fingerprint(op, body)
+    if replay := _replayed(db, ctx, op, key, fp):
         return get_appointment(db, ctx, replay)
 
     customer = get_owned(db, Customer, body.customer_id, ctx.business_id, "Customer")
@@ -196,7 +214,7 @@ def create_appointment(
         raise validation(f"{service.name} is not offered right now.", {"serviceId": "This service is turned off."})
     staff = _bookable_staff(db, ctx, body.staff_id, service)
     if not is_slot_free(db, ctx.business, service, staff.id, body.start):
-        return _replay_or_slot_taken(db, ctx, op, key)
+        return _replay_or_slot_taken(db, ctx, op, key, fp)
 
     appt = Appointment(
         business_id=ctx.business_id,
@@ -214,7 +232,7 @@ def create_appointment(
     try:
         db.add(appt)
         db.flush()
-        _remember(db, ctx, op, key, appt.id)
+        _remember(db, ctx, op, key, fp, appt.id)
         log_activity(
             db, ctx, ActivityKind.BOOKED, f"Booked: {service.name} with {first_name(staff.name)} for {customer.name}", appt.id, customer.id
         )
@@ -223,14 +241,15 @@ def create_appointment(
         )
         db.commit()
     except IntegrityError as exc:
-        return get_appointment(db, ctx, _write_conflict(db, ctx, op, key, exc))
+        return get_appointment(db, ctx, _write_conflict(db, ctx, op, key, fp, exc))
     return get_appointment(db, ctx, appt.id)
 
 
 def reschedule_appointment(db: Session, ctx: AuthContext, appointment_id: uuid.UUID, body: RescheduleIn, key: str | None) -> AppointmentOut:
     op = "appointment.reschedule"
+    fp = _fingerprint(op, body, appointment_id)
     appt = get_owned(db, Appointment, appointment_id, ctx.business_id, "Appointment")
-    if replay := _replayed(db, ctx, op, key):
+    if replay := _replayed(db, ctx, op, key, fp):
         return get_appointment(db, ctx, replay)
     if appt.status not in UPCOMING:
         raise ApiError(409, "CONFLICT", "Only upcoming appointments can be moved.")
@@ -239,14 +258,14 @@ def reschedule_appointment(db: Session, ctx: AuthContext, appointment_id: uuid.U
     staff = _bookable_staff(db, ctx, body.staff_id, service)
     duration = appt.ends_at - appt.starts_at
     if not is_slot_free(db, ctx.business, service, staff.id, body.start, exclude_appointment_id=appt.id, duration=duration):
-        return _replay_or_slot_taken(db, ctx, op, key)
+        return _replay_or_slot_taken(db, ctx, op, key, fp)
 
     previous_staff_id = appt.staff_id
     try:
         appt.starts_at, appt.ends_at = body.start, body.start + duration
         appt.staff_id = staff.id
         appt.status = AppointmentStatus.CONFIRMED
-        _remember(db, ctx, op, key, appt.id)
+        _remember(db, ctx, op, key, fp, appt.id)
         customer = db.get(Customer, appt.customer_id)
         log_activity(db, ctx, ActivityKind.RESCHEDULED, f"Moved: {customer.name} to a new time", appt.id, customer.id)
         when = _local(ctx, appt.starts_at)
@@ -257,7 +276,7 @@ def reschedule_appointment(db: Session, ctx: AuthContext, appointment_id: uuid.U
             )
         db.commit()
     except IntegrityError as exc:
-        return get_appointment(db, ctx, _write_conflict(db, ctx, op, key, exc))
+        return get_appointment(db, ctx, _write_conflict(db, ctx, op, key, fp, exc))
     return get_appointment(db, ctx, appt.id)
 
 
