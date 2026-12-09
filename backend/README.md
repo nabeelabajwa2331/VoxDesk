@@ -50,11 +50,24 @@ App code gets a session with `get_db()` (a FastAPI dependency) or `new_session()
 
 ## Sign-in and tenancy
 
-There is no public sign-up yet. Create a business and its owner from the command line (you are prompted for the password):
+There is no public sign-up. Accounts are created from the command line.
+
+**A new business and its first owner** (you are prompted for the password twice, without echo):
 
 ```powershell
 .venv\Scripts\python -m app.cli create-owner --business "Maison Studio" --name "Sara Malik" --email sara@example.com
 ```
+
+**A receptionist, staff member or co-owner in an existing business** (the business id is printed by `create-owner`; a STAFF login is tied to an existing staff row in that business):
+
+```powershell
+.venv\Scripts\python -m app.cli add-member --business-id <uuid> --role RECEPTIONIST --name "Ali Khan" --email ali@example.com
+.venv\Scripts\python -m app.cli add-member --business-id <uuid> --role STAFF --staff-id <uuid> --name "Hina" --email hina@example.com
+```
+
+- Emails are trimmed and lowercased; one email is one account across all businesses. If the email already has an account, `add-member` only adds the role in that business and does not ask for or change the password.
+- Duplicate users, duplicate memberships and a second login for the same staff row are refused, also when two commands race (the database's unique constraints back the checks).
+- Passwords are never accepted as arguments (shell history, process list) and never printed. For scripts, pipe one line into `--password-stdin`.
 
 - `POST /api/auth/login` checks the password (Argon2id) and sets an HttpOnly session cookie. The database keeps only the SHA-256 of the token (`user_sessions`).
 - `GET /api/auth/session`, `POST /api/auth/logout`, `POST /api/auth/password` (changing the password signs out the user's other sessions).
