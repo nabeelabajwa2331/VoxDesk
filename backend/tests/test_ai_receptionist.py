@@ -265,6 +265,23 @@ def test_finish_call_saves_transcript_and_outcome(db, salon):
     assert db.get(Call, silent.call_id).outcome == CallOutcome.ABANDONED
 
 
+def test_finish_call_does_not_claim_an_answer_that_never_came(db, salon):
+    """Real failure from test calls: the caller spoke, the model never replied (no OpenAI credits)."""
+    greeting_only = [{"role": "agent", "text": "Hello, thank"}, {"role": "caller", "text": "کل شام کا ہیئر کٹ اویلیبل ہے"}]
+
+    unanswered = rx.CallState(call_id=_new_call(db, salon.business_id))
+    rx.finish_call(db, unanswered, greeting_only, {}, None)
+    failed = rx.CallState(call_id=_new_call(db, salon.business_id), problem="AI service error: language model (OpenAI) has no credits left")
+    rx.finish_call(db, failed, greeting_only, {}, None)
+    answered = rx.CallState(call_id=_new_call(db, salon.business_id))
+    rx.finish_call(db, answered, greeting_only + [{"role": "agent", "text": "جی، شام 5 بجے دستیاب ہے۔"}], {}, None)
+
+    db.expire_all()
+    assert db.get(Call, unanswered.call_id).summary == "The receptionist did not reply"
+    assert db.get(Call, failed.call_id).summary.startswith("AI service error: language model (OpenAI) has no credits left")
+    assert db.get(Call, answered.call_id).summary == "Questions answered"
+
+
 # --- Test-call API ----------------------------------------------------------------------------
 
 

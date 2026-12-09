@@ -9,7 +9,17 @@ import logging
 import uuid
 from datetime import datetime
 
-from livekit.agents import Agent, AgentServer, AgentSession, ConversationItemAddedEvent, JobContext, RunContext, function_tool
+from livekit.agents import (
+    Agent,
+    AgentServer,
+    AgentSession,
+    ConversationItemAddedEvent,
+    ErrorEvent,
+    JobContext,
+    JobProcess,
+    RunContext,
+    function_tool,
+)
 from livekit.agents.llm import ChatMessage
 from livekit.plugins import deepgram, elevenlabs, openai, silero
 
@@ -21,7 +31,16 @@ from app.services import ai_receptionist as rx
 from app.services.common import now_utc
 
 log = logging.getLogger("voxdesk.voice")
-server = AgentServer()
+# Keep one process ready with the models loaded, so a call doesn't wait for them.
+server = AgentServer(num_idle_processes=1)
+
+
+def _prewarm(proc: JobProcess) -> None:
+    """Runs once per worker process, before any call: load the voice-activity model."""
+    proc.userdata["vad"] = silero.VAD.load()
+
+
+server.setup_fnc = _prewarm
 
 
 def _with_db(fn, *args, **kwargs):
@@ -131,14 +150,38 @@ def _given(**kwargs) -> dict:
     return {k: v for k, v in kwargs.items() if v}
 
 
-def _session_components():
+def _session_components(vad=None):
     s = get_settings()
     return dict(
         stt=deepgram.STT(**_given(model=s.deepgram_model, language=s.deepgram_language, api_key=s.deepgram_api_key)),
         llm=openai.LLM(**_given(model=s.openai_model, api_key=s.openai_api_key)),
         tts=elevenlabs.TTS(**_given(model=s.elevenlabs_model, voice_id=s.elevenlabs_voice_id, api_key=s.eleven_api_key)),
-        vad=silero.VAD.load(),
+        vad=vad or silero.VAD.load(),
     )
+
+
+SERVICE_DOWN_APOLOGY = (
+    "معذرت، ہمارے سسٹم میں ابھی تکنیکی مسئلہ ہے۔ براہِ کرم تھوڑی دیر بعد دوبارہ کال کریں۔ "
+    "Sorry, we're having a technical problem. Please call again a little later."
+)
+_SERVICE_NAMES = {"llm_error": "language model (OpenAI)", "stt_error": "speech-to-text (Deepgram)", "tts_error": "voice (ElevenLabs)"}
+
+
+def _describe_failure(err) -> str:
+    """A one-line reason the owner can act on, e.g. 'AI service error: language model (OpenAI) has no credits left'."""
+    service = _SERVICE_NAMES.get(getattr(err, "type", ""), "AI service")
+    cause = getattr(err, "error", err)
+    text = f"{cause} {getattr(cause, 'body', '')}".lower()
+    status = getattr(cause, "status_code", None)
+    if "insufficient_quota" in text or "credit" in text or "quota" in text:
+        reason = "has no credits left"
+    elif status in (401, 403):
+        reason = "rejected the API key"
+    elif status == 429:
+        reason = "is rate limiting requests"
+    else:
+        reason = "failed"
+    return f"AI service error: {service} {reason}"
 
 
 def _usage(session: AgentSession) -> dict:
@@ -160,7 +203,7 @@ async def entrypoint(ctx: JobContext) -> None:
     transcript: list[dict] = []
     started: datetime = now_utc()
 
-    session = AgentSession(**_session_components())
+    session = AgentSession(**_session_components(ctx.proc.userdata.get("vad")))
 
     @session.on("conversation_item_added")
     def _on_item(event: ConversationItemAddedEvent) -> None:
@@ -168,9 +211,22 @@ async def entrypoint(ctx: JobContext) -> None:
         if isinstance(item, ChatMessage) and item.text_content:
             transcript.append({"role": "caller" if item.role == "user" else "agent", "text": item.text_content, "at": now_utc().isoformat()})
 
+    @session.on("error")
+    def _on_error(event: ErrorEvent) -> None:
+        err = event.error
+        if getattr(err, "recoverable", True) or state.problem:
+            return  # retries are still running, or we already told the caller
+        state.problem = _describe_failure(err)
+        log.error("call %s: %s (%s)", call_id, state.problem, getattr(err, "error", err))
+        if getattr(err, "type", "") == "llm_error":  # the voice still works: don't leave the caller in silence
+            session.say(SERVICE_DOWN_APOLOGY, allow_interruptions=False, add_to_chat_ctx=False)
+
     async def _save() -> None:
         await asyncio.to_thread(_with_db, rx.finish_call, state, transcript, _usage(session), started)
 
     ctx.add_shutdown_callback(_save)
-    await session.start(agent=Receptionist(salon, state), room=ctx.room)
-    session.say(salon.config["greeting"])
+    # record=False: no audio recording is kept (the transcript is saved instead), which
+    # saves disk space and doesn't store callers' voices with LiveKit.
+    await session.start(agent=Receptionist(salon, state), room=ctx.room, record=False)
+    # The greeting always plays in full; background noise can't cut it off.
+    session.say(salon.config["greeting"], allow_interruptions=False)

@@ -216,6 +216,7 @@ class CallState:
     caller_name: str | None = None
     caller_phone: str | None = None
     actions: list[str] = field(default_factory=list)
+    problem: str | None = None  # an AI service failed during the call (shown as the summary)
 
     def mark(self, outcome: CallOutcome, note: str) -> None:
         if OUTCOME_RANK[outcome] >= OUTCOME_RANK[self.outcome]:
@@ -484,7 +485,17 @@ def finish_call(db: Session, state: CallState, transcript: list[dict], usage: di
     call.caller_name, call.caller_phone = state.caller_name, state.caller_phone
     call.transcript = transcript[-400:]
     call.usage = usage
-    call.summary = "; ".join(state.actions) or ("Questions answered" if outcome == CallOutcome.INFO else "No conversation")
+    # The greeting is the agent's first line; "answered" needs a reply after it.
+    replied = sum(1 for t in transcript if t.get("role") == "agent" and t.get("text")) > 1
+    if state.actions:
+        summary = "; ".join(state.actions)
+    elif outcome == CallOutcome.INFO and replied:
+        summary = "Questions answered"
+    elif spoke:
+        summary = "The receptionist did not reply"
+    else:
+        summary = "No conversation"
+    call.summary = f"{state.problem}; {summary}" if state.problem else summary
     ctx = ai_context(db, call.business_id)
     test = " (test call)" if call.mode.value == "BROWSER_TEST" else ""
     log_activity(db, ctx, ActivityKind.ANSWERED, f"Answered a call{test}: {call.summary}", state.appointment_id)

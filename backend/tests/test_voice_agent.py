@@ -29,6 +29,22 @@ def test_tool_call_reaches_the_database(db, salon):  # noqa: F811
     assert booked["ok"] and agent.state.outcome == CallOutcome.BOOKED
 
 
+def test_service_failures_are_described_for_the_owner():
+    from types import SimpleNamespace
+
+    from livekit.agents import APIStatusError
+
+    from voice_agent.agent import _describe_failure
+
+    def err(kind, status, body):
+        return SimpleNamespace(type=kind, recoverable=False, error=APIStatusError("error", status_code=status, body=body))
+
+    no_credits = err("llm_error", 429, {"code": "credit_balance_exhausted", "type": "insufficient_quota"})
+    assert _describe_failure(no_credits) == "AI service error: language model (OpenAI) has no credits left"
+    assert _describe_failure(err("tts_error", 401, None)) == "AI service error: voice (ElevenLabs) rejected the API key"
+    assert _describe_failure(err("stt_error", 500, None)) == "AI service error: speech-to-text (Deepgram) failed"
+
+
 def test_agent_refuses_a_call_of_another_salon(db, salon, make_tenant):  # noqa: F811
     from voice_agent.agent import _open_call
 

@@ -36,8 +36,14 @@ os.environ.update(
     BILLING_GRACE_DAYS="3",
     RENEWAL_REMINDER_DAYS="5",
 )
-for key in ("SAFEPAY_API_KEY", "SAFEPAY_SECRET_KEY", "SAFEPAY_WEBHOOK_SECRET", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "STRIPE_PRICE_PRO"):
+# Tests never use real service keys from backend/.env (no network calls, no charges).
+for key in (
+    "SAFEPAY_API_KEY", "SAFEPAY_SECRET_KEY", "SAFEPAY_WEBHOOK_SECRET", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "STRIPE_PRICE_PRO",
+    "LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "DEEPGRAM_API_KEY", "OPENAI_API_KEY", "ELEVEN_API_KEY",
+    "SMTP_USER", "SMTP_PASSWORD",
+):
     os.environ[key] = ""
+os.environ["MAIL_BACKEND"] = "console"
 
 import uuid  # noqa: E402
 from dataclasses import dataclass  # noqa: E402
