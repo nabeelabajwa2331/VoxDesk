@@ -8,7 +8,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import enums
 from app.db.base import Base, CreatedAt, Timestamps, UUIDPk
-from app.db.enums import IntegrationStatus, Plan, SubscriptionStatus
+from app.db.enums import IntegrationStatus, PaymentMethod, Plan, SubscriptionStatus
 
 
 class BusinessIntegration(UUIDPk, Timestamps, Base):
@@ -36,7 +36,10 @@ class BusinessIntegration(UUIDPk, Timestamps, Base):
 
 
 class Subscription(CreatedAt, Base):
-    """Source of truth for the plan. Written only by Stripe webhooks. No row = FREE."""
+    """Source of truth for the plan. No row = FREE. Pro lasts until current_period_end
+    (plus a grace period); only app/services/payments/entitlement.py extends it, after a
+    verified provider payment or an admin-approved bank transfer. The stripe_* columns
+    are from the earlier Stripe integration and are no longer written."""
 
     __tablename__ = "subscriptions"
 
@@ -52,6 +55,12 @@ class Subscription(CreatedAt, Base):
     current_period_end: Mapped[datetime | None]
     cancel_at_period_end: Mapped[bool] = mapped_column(server_default=text("false"))
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+    # How the current period was paid for (null for rows from before 0002).
+    provider: Mapped[PaymentMethod | None] = mapped_column(enums.payment_method)
+    provider_subscription_ref: Mapped[str | None] = mapped_column(String(255), unique=True)
+    auto_renew: Mapped[bool] = mapped_column(server_default=text("false"))
+    # The period end a renewal reminder was last sent for (so `billing daily` sends one per period).
+    renewal_reminder_sent_for: Mapped[datetime | None]
 
 
 class StripeEvent(Base):

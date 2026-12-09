@@ -3,6 +3,10 @@
     .venv\\Scripts\\python -m app.cli create-owner --business "Maison Studio" --name "Sara Malik" --email sara@example.com
     .venv\\Scripts\\python -m app.cli add-member --business-id <uuid> --role RECEPTIONIST --name "Ali Khan" --email ali@example.com
     .venv\\Scripts\\python -m app.cli add-member --business-id <uuid> --role STAFF --staff-id <uuid> --name "Hina" --email hina@example.com
+    .venv\\Scripts\\python -m app.cli payments pending
+    .venv\\Scripts\\python -m app.cli payments approve <payment-id> --admin "Hadia"
+    .venv\\Scripts\\python -m app.cli payments reject <payment-id> --admin "Hadia" --reason "No matching transfer on the statement"
+    .venv\\Scripts\\python -m app.cli billing daily
 
 Passwords are prompted for twice without echo, or read from stdin with --password-stdin
 (for scripts). They are never taken as arguments, which would leak them into shell
@@ -202,6 +206,113 @@ def add_member(args: argparse.Namespace) -> int:
     return 0
 
 
+# --- Billing admin ---------------------------------------------------------------------
+# The platform admin checks each bank transfer against the real bank statement before
+# approving it. Approving is the only way a bank transfer grants Pro.
+
+
+def _payment_lines(payment, business_name: str) -> list[str]:
+    from app.services.payments.entitlement import rupees
+
+    return [
+        f"Payment     {payment.id}",
+        f"Business    {business_name} ({payment.business_id})",
+        f"Status      {payment.status.value}",
+        f"Amount due  Rs {rupees(payment.amount_paisa):,.0f} {payment.currency}",
+        f"Reference   {payment.transaction_reference or '-'}",
+        f"Paid on     {payment.paid_on.isoformat() if payment.paid_on else '-'}",
+        f"Payer       {payment.payer_name or '-'} ({payment.payer_bank or '-'})",
+        f"Submitted   {payment.created_at:%Y-%m-%d %H:%M} UTC",
+    ]
+
+
+def _load_payment(db: Session, raw_id: str):
+    try:
+        payment_id = uuid.UUID(raw_id)
+    except ValueError:
+        raise CliError("Payment id must be a UUID.") from None
+    from app.models import Payment
+
+    payment = db.get(Payment, payment_id)
+    if payment is None:
+        raise CliError("No payment with that id.")
+    business = db.get(Business, payment.business_id)
+    return payment, business.name
+
+
+def _confirm(question: str, assume_yes: bool) -> None:
+    if assume_yes:
+        return
+    if not sys.stdin.isatty():
+        raise CliError("No terminal to confirm on; re-run with --yes after checking the bank statement.")
+    if input(f"{question} [y/N] ").strip().lower() not in {"y", "yes"}:
+        raise CliError("Cancelled; nothing changed.")
+
+
+def payments_pending(args: argparse.Namespace) -> int:
+    from app.services.payments.bank_transfer import list_pending
+
+    with new_session() as db:
+        rows = list_pending(db)
+    if not rows:
+        print("No bank transfers waiting for review.")
+        return 0
+    for payment, business_name in rows:
+        print("\n".join(_payment_lines(payment, business_name)) + "\n")
+    print(f"{len(rows)} waiting. Check each against the bank statement, then approve or reject it.")
+    return 0
+
+
+def payments_show(args: argparse.Namespace) -> int:
+    try:
+        with new_session() as db:
+            payment, business_name = _load_payment(db, args.payment_id)
+            lines = _payment_lines(payment, business_name)
+            if payment.reviewed_at:
+                lines.append(f"Reviewed    {payment.reviewed_at:%Y-%m-%d %H:%M} UTC by {payment.reviewed_by}")
+            if payment.failure_reason:
+                lines.append(f"Reason      {payment.failure_reason}")
+            if payment.period_end:
+                lines.append(f"Covers      {payment.period_start:%Y-%m-%d} to {payment.period_end:%Y-%m-%d}")
+    except CliError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    print("\n".join(lines))
+    return 0
+
+
+def payments_review(args: argparse.Namespace) -> int:
+    from app.services.payments import bank_transfer
+    from app.services.payments.entitlement import BillingError
+
+    approving = args.action == "approve"
+    try:
+        admin = _required_text(args.admin, "--admin (your name, for the audit log)")
+        with new_session() as db:
+            payment, business_name = _load_payment(db, args.payment_id)
+            print("\n".join(_payment_lines(payment, business_name)))
+            if approving:
+                _confirm("Is this exact amount and reference on the bank statement? Approve and grant one month of Pro?", args.yes)
+                end = bank_transfer.approve(db, payment.id, admin, (args.note or "").strip() or None)
+                print(f"Approved. {business_name} is Pro until {end:%Y-%m-%d}.")
+            else:
+                _confirm("Reject this transfer? The owner will see the reason.", args.yes)
+                bank_transfer.reject(db, payment.id, admin, args.reason)
+                print("Rejected. The plan is unchanged and the owner has been notified.")
+    except (CliError, BillingError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    return 0
+
+
+def billing_daily(args: argparse.Namespace) -> int:
+    from app.services.payments.daily import run_daily
+
+    with new_session() as db:
+        result = run_daily(db)
+    print(f"Renewal reminders: {result.reminders}. Plans ended: {result.expired}. Abandoned checkouts closed: {result.abandoned_checkouts}.")
+    return 0
+
 
 def main(argv: list[str] | None = None) -> int:
     # allow_abbrev=False: otherwise "--password x" would match --password-stdin and argparse
@@ -231,8 +342,31 @@ def main(argv: list[str] | None = None) -> int:
     member.add_argument("--password-stdin", action="store_true", help="read the password from stdin instead of prompting")
     member.set_defaults(func=add_member)
 
+    payments = commands.add_parser("payments", help="review bank transfers", allow_abbrev=False)
+    payment_cmds = payments.add_subparsers(dest="payments_command", required=True)
+    payment_cmds.add_parser("pending", help="list bank transfers waiting for review").set_defaults(func=payments_pending)
+    show = payment_cmds.add_parser("show", help="show one payment")
+    show.add_argument("payment_id")
+    show.set_defaults(func=payments_show)
+    approve = payment_cmds.add_parser("approve", help="approve a bank transfer after checking the bank statement", allow_abbrev=False)
+    approve.add_argument("payment_id")
+    approve.add_argument("--admin", required=True, help="your name, recorded in the audit log")
+    approve.add_argument("--note", help="internal note (not shown to the owner)")
+    approve.add_argument("--yes", action="store_true", help="skip the confirmation prompt")
+    approve.set_defaults(func=payments_review, action="approve")
+    reject = payment_cmds.add_parser("reject", help="reject a bank transfer that isn't on the bank statement", allow_abbrev=False)
+    reject.add_argument("payment_id")
+    reject.add_argument("--admin", required=True, help="your name, recorded in the audit log")
+    reject.add_argument("--reason", required=True, help="shown to the owner")
+    reject.add_argument("--yes", action="store_true", help="skip the confirmation prompt")
+    reject.set_defaults(func=payments_review, action="reject")
+
+    billing = commands.add_parser("billing", help="scheduled billing work", allow_abbrev=False)
+    billing_cmds = billing.add_subparsers(dest="billing_command", required=True)
+    billing_cmds.add_parser("daily", help="renewal reminders, expiry, abandoned checkouts (run daily)").set_defaults(func=billing_daily)
+
     args = parser.parse_args(argv)
-    if args.password is not None:
+    if getattr(args, "password", None) is not None:
         # The old flag is parsed only so its value is swallowed instead of echoed in a usage error.
         print("--password is not accepted (it leaks into shell history). Omit it to be prompted, or use --password-stdin.", file=sys.stderr)
         return 1

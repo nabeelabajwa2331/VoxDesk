@@ -87,7 +87,7 @@ def _stripe() -> ModuleType:
 def check_setup() -> None:
     """Startup log line, so a half-done setup is visible without calling an endpoint."""
     if not is_configured():
-        log.info("Billing disabled: set STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and STRIPE_PRICE_PRO to enable it.")
+        log.debug("Legacy Stripe billing disabled (STRIPE_* not set); billing runs through app/services/payments.")
         return
     try:
         import stripe  # noqa: F401

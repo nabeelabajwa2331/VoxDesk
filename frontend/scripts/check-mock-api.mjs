@@ -1,5 +1,5 @@
 // Exercises the demo API (src/mocks) end to end: roles, tenant isolation,
-// availability, idempotent bookings, cancellations and Stripe billing states.
+// availability, idempotent bookings, cancellations and billing (bank transfer, Safepay card).
 // Run with: pnpm check:mock
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
@@ -104,7 +104,7 @@ await api.auth.login('sara@maisonstudio.pk', 'demo1234');
 const a = await api.analytics.get({ from: time.startOfMonth(today), to: today });
 console.log(`  analytics: ${a.appointments} appts, revenue ${fmt.money(a.revenue)}, cancel rate ${fmt.percent(a.cancellationRate)}`);
 ok(a.daily.length > 0 && a.staff.length === 4, 'analytics has daily and staff breakdown');
-ok((await code(api.billing.createCheckout({ plan: 'PRO', returnPath: '/owner/settings' }))) === 'CONFLICT', 'Pro owner cannot start a second checkout');
+ok((await api.billing.createCheckout({ plan: 'PRO', returnPath: '/owner/settings' })).url.startsWith('/demo-stripe?'), 'Pro owner can renew early by card');
 const test = await api.receptionist.test('I want to book a haircut tomorrow');
 ok(test.intent === 'BOOK', 'receptionist test detects booking intent');
 
@@ -116,20 +116,33 @@ const urban = await api.appointments.list({});
 ok(urban.every((x) => x.businessId === 'biz-urban'), `tenant isolation: Urban Cuts sees ${urban.length} of its own only`);
 ok((await code(api.appointments.get(all[0].id))) === 'NOT_FOUND', 'cannot open another business’s appointment');
 
-console.log('stripe billing (demo)');
+console.log('billing (demo): bank transfer, then card');
 const before = await api.billing.subscription();
-ok(before.plan === 'FREE' && !before.hasBillingAccount, 'Free owner starts with no subscription');
-ok((await code(api.billing.createPortal('/owner/settings'))) === 'CONFLICT', 'no billing portal before first payment');
+ok(before.plan === 'FREE' && !before.pendingPayment, 'Free owner starts with no subscription');
+ok((await code(api.billing.createCheckout({ plan: 'PRO', method: 'SAFEPAY_RECURRING', returnPath: '/owner/settings' }))) === 'SERVER', 'auto-renew not offered yet');
+const bank = await api.billing.bankDetails();
+ok(bank.amount === 4999 && bank.reference.startsWith('VDX-'), 'bank details show Rs 4,999 and a reference code');
+const transferIn = { transactionReference: 'demo ref 001', paidOn: today, payerName: 'Omar', payerBank: 'HBL' };
+ok((await code(api.billing.submitBankTransfer({ ...transferIn, transactionReference: '!' }))) === 'VALIDATION', 'bad reference rejected');
+const submitted = await api.billing.submitBankTransfer(transferIn);
+ok(submitted.status === 'PENDING_REVIEW' && submitted.transactionReference === 'DEMOREF001', 'transfer recorded as under review');
+const underReview = await api.billing.subscription();
+ok(underReview.plan === 'FREE' && underReview.pendingPayment?.id === submitted.id, 'submitting a transfer does not grant Pro');
+ok((await code(api.billing.submitBankTransfer({ ...transferIn, transactionReference: 'OTHER-002' }))) === 'CONFLICT', 'one transfer under review at a time');
+await new Promise((r) => setTimeout(r, 8500));
+const afterReview = await api.billing.subscription();
+ok(afterReview.plan === 'PRO' && afterReview.method === 'BANK_TRANSFER' && !afterReview.pendingPayment, 'Pro once the transfer is verified');
+ok((await code(api.services.create({ name: 'Fade', description: '', durationMin: 30, price: 1000, staffIds: [], active: true }))) === 'NO_ERROR', 'services unlock after upgrade');
+
 const { url } = await api.billing.createCheckout({ plan: 'PRO', returnPath: '/owner/settings' });
-ok(url.startsWith('/demo-stripe?') && url.includes('mode=checkout'), 'checkout returns a hosted page URL');
-const sessionId = new URLSearchParams(url.split('?')[1]).get('session');
-await demoStripe.pay(sessionId);
-ok((await api.billing.subscription()).plan === 'FREE', 'plan does not change at redirect time, only after the webhook');
+ok(url.startsWith('/demo-stripe?') && url.includes('mode=checkout'), 'card renewal returns a hosted page URL');
+await demoStripe.pay(new URLSearchParams(url.split('?')[1]).get('session'));
+ok((await api.billing.subscription()).currentPeriodEnd === afterReview.currentPeriodEnd, 'period does not change at redirect time, only after the webhook');
 await new Promise((r) => setTimeout(r, 3000));
 const afterPay = await api.billing.subscription();
-ok(afterPay.plan === 'PRO' && afterPay.status === 'ACTIVE', 'plan becomes Pro once the webhook lands');
-ok((await code(api.services.create({ name: 'Fade', description: '', durationMin: 30, price: 1000, staffIds: [], active: true }))) === 'NO_ERROR', 'services unlock after upgrade');
-ok((await api.billing.createPortal('/owner/settings')).url.includes('mode=portal'), 'billing portal available after payment');
+ok(new Date(afterPay.currentPeriodEnd) > new Date(afterReview.currentPeriodEnd) && afterPay.method === 'SAFEPAY_CARD', 'early card payment adds a month to the end');
+const history = await api.billing.payments();
+ok(history.length === 2 && history.every((p) => p.status === 'SUCCEEDED'), 'payment history lists both payments');
 
 console.log(`\n${pass} passed, ${fail} failed`);
 await server.close();

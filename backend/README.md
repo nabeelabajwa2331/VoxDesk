@@ -89,7 +89,7 @@ Every route in `frontend/src/api/http.ts` is implemented; see http://localhost:8
 | Feed, analytics | `app/services/{feed,analytics}.py` | Booking writes log activity and notify the assigned staff member in-app. |
 | Receptionist | `app/services/receptionist.py` | `/receptionist/test` is a rule-based preview until the voice agent exists. |
 | Integrations | `app/services/integrations.py` | Google Calendar `connect` returns 409 until Google OAuth keys and the sync worker are added. |
-| Billing | `app/services/billing.py` | Owners only. Checkout and Customer Portal sessions are created on Stripe; the `subscriptions` row (the plan) is written only by the signed webhook `POST /api/billing/webhook`, de-duplicated through `stripe_events`. The Stripe SDK loads only once all three `STRIPE_*` settings are set; until then the API runs normally, `GET /billing/subscription` still answers from the database, and checkout, portal and webhook answer 503. |
+| Billing | `app/services/payments/` | Owners only. Pro is a paid-up period (Rs 4,999 / month); see "Billing" below. The earlier Stripe integration (`app/services/billing.py`, `POST /billing/webhook`, `/billing/portal-session`) is inactive and will be removed once Safepay is tested. |
 
 ## Rules enforced by the database
 
@@ -99,7 +99,51 @@ Every route in `frontend/src/api/http.ts` is implemented; see http://localhost:8
 - **One open cancellation request per appointment, and one live invitation per staff member:** both enforced with partial unique indexes.
 - **A STAFF membership must be linked to a staff row:** enforced with a CHECK constraint.
 
-## Stripe billing (local)
+## Billing
+
+Pro costs Rs 4,999 a month (`PRO_AMOUNT_PAISA`, set on the server only). A business is Pro while `subscriptions.current_period_end` plus `BILLING_GRACE_DAYS` (default 3) is in the future, so an unpaid period lapses by itself. `app/services/payments/entitlement.py` is the only code that grants Pro, and it does so only for:
+
+- **a bank transfer the platform admin approved** after finding it on the real bank statement, or
+- **a Safepay card payment** confirmed server-side (signed webhook plus re-fetching the payment from Safepay). *Not connected yet: needs a Safepay sandbox account (step B). Until then card checkout answers 503.*
+
+Returning from a payment page never grants anything. Each payment adds one calendar month, starting from the current period end if it hasn't passed (paying early stacks). Every step writes `billing_audit_log` and owners get in-app notifications.
+
+| Route (owner only) | |
+| --- | --- |
+| `GET /api/billing/subscription` | Plan, paid-until date, method, any transfer under review |
+| `GET /api/billing/payments` | Payment history |
+| `GET /api/billing/bank-details` | Account details from `BANK_*`, the amount, and a `VDX-…` reference to quote; 503 until `BANK_ACCOUNT_TITLE` and an IBAN or account number are set |
+| `POST /api/billing/bank-transfers` | Owner reports a transfer (`transactionReference`, `paidOn`, `payerName`, `payerBank`); stays `PENDING_REVIEW`. One open transfer per business; a reference can't be reused unless rejected. The amount is never taken from the client. |
+| `POST /api/billing/checkout-session` | Safepay card checkout (step B) |
+
+**Reviewing bank transfers** (check each one against the bank statement first; screenshots are not proof):
+
+```powershell
+.venv\Scripts\python -m app.cli payments pending
+.venv\Scripts\python -m app.cli payments approve <payment-id> --admin "Your name"
+.venv\Scripts\python -m app.cli payments reject <payment-id> --admin "Your name" --reason "No matching credit on the statement"
+```
+
+Approve and reject show the payment and ask for confirmation (`--yes` skips it in scripts).
+
+**Daily job** (schedule once a day with cron or Windows Task Scheduler; safe to re-run): renewal reminders `RENEWAL_REMINDER_DAYS` before the period ends, records plans that lapsed past grace and tells the owner, and closes card checkouts abandoned for 24 hours.
+
+```powershell
+.venv\Scripts\python -m app.cli billing daily
+```
+
+## Tests
+
+```powershell
+.venv\Scripts\pip install -r requirements-dev.txt
+.venv\Scripts\python -m pytest tests
+```
+
+Tests use a separate database: `TEST_DATABASE_URL`, or `DATABASE_URL` with `_test` appended to the name (created and migrated automatically, then emptied at the start of each run). They refuse to run against a database whose name doesn't end in `_test`.
+
+## Stripe billing (legacy, inactive)
+
+Kept until the Safepay integration is tested, then removed. Leave the `STRIPE_*` settings empty.
 
 1. In the Stripe dashboard (test mode), create a product with a recurring price for Pro and put its `price_...` id in `STRIPE_PRICE_PRO`, plus `STRIPE_SECRET_KEY` (`sk_test_...`), in `backend/.env`.
 2. Forward webhooks with the Stripe CLI and copy the `whsec_...` it prints into `STRIPE_WEBHOOK_SECRET`:

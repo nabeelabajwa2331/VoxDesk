@@ -33,6 +33,21 @@ class Settings:
     stripe_secret_key: str
     stripe_webhook_secret: str
     stripe_price_pro: str
+    # Billing (provider-neutral). The Pro price is set here only, never by the client.
+    pro_amount_paisa: int
+    billing_grace_days: int
+    renewal_reminder_days: int
+    # Manual bank transfer: shown to owners; transfer is off while the title or IBAN/account number is empty.
+    bank_account_title: str
+    bank_name: str
+    bank_iban: str
+    bank_account_number: str
+    # Safepay (card checkout; recurring once approved). Empty = card payments answer 503.
+    safepay_env: str
+    safepay_api_key: str
+    safepay_secret_key: str
+    safepay_webhook_secret: str
+    safepay_plan_id: str
 
     @property
     def is_development(self) -> bool:
@@ -57,4 +72,16 @@ def get_settings() -> Settings:
         stripe_secret_key=os.environ.get("STRIPE_SECRET_KEY", ""),
         stripe_webhook_secret=os.environ.get("STRIPE_WEBHOOK_SECRET", ""),
         stripe_price_pro=os.environ.get("STRIPE_PRICE_PRO", ""),
+        pro_amount_paisa=int(os.environ.get("PRO_AMOUNT_PAISA", "499900")),  # Rs 4,999
+        billing_grace_days=int(os.environ.get("BILLING_GRACE_DAYS", "3")),
+        renewal_reminder_days=int(os.environ.get("RENEWAL_REMINDER_DAYS", "5")),
+        bank_account_title=os.environ.get("BANK_ACCOUNT_TITLE", "").strip(),
+        bank_name=os.environ.get("BANK_NAME", "").strip(),
+        bank_iban=os.environ.get("BANK_IBAN", "").strip(),
+        bank_account_number=os.environ.get("BANK_ACCOUNT_NUMBER", "").strip(),
+        safepay_env=os.environ.get("SAFEPAY_ENV", "sandbox").strip().lower(),
+        safepay_api_key=os.environ.get("SAFEPAY_API_KEY", ""),
+        safepay_secret_key=os.environ.get("SAFEPAY_SECRET_KEY", ""),
+        safepay_webhook_secret=os.environ.get("SAFEPAY_WEBHOOK_SECRET", ""),
+        safepay_plan_id=os.environ.get("SAFEPAY_PLAN_ID", ""),
     )

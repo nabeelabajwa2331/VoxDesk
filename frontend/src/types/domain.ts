@@ -264,7 +264,30 @@ export interface StaffProfile {
 
 export type SubscriptionStatus = 'NONE' | 'ACTIVE' | 'TRIALING' | 'PAST_DUE' | 'CANCELED' | 'INCOMPLETE';
 
-/** Billing state as the backend knows it from Stripe webhooks. The frontend never sets the plan. */
+export type PaymentMethod = 'SAFEPAY_CARD' | 'SAFEPAY_RECURRING' | 'BANK_TRANSFER';
+export type PaymentStatus = 'CREATED' | 'PENDING_REVIEW' | 'SUCCEEDED' | 'FAILED' | 'REJECTED' | 'EXPIRED';
+
+/** One payment attempt. Amounts are in rupees (PKR). */
+export interface Payment {
+  id: string;
+  method: PaymentMethod;
+  status: PaymentStatus;
+  amount: number;
+  currency: string;
+  periodStart?: string;
+  periodEnd?: string;
+  transactionReference?: string;
+  paidOn?: string;
+  /** Why a transfer was rejected or a card payment failed. */
+  reason?: string;
+  reviewedAt?: string;
+  createdAt: string;
+}
+
+/**
+ * Billing state as the backend knows it. Pro is granted only by a payment the provider
+ * confirmed server-side or a bank transfer the VoxDesk team verified; the frontend never sets the plan.
+ */
 export interface Subscription {
   plan: Plan;
   status: SubscriptionStatus;
@@ -272,4 +295,26 @@ export interface Subscription {
   currentPeriodEnd?: string;
   cancelAtPeriodEnd: boolean;
   hasBillingAccount: boolean;
+  method?: PaymentMethod;
+  autoRenew: boolean;
+  /** A bank transfer waiting to be verified. */
+  pendingPayment?: Payment;
+}
+
+export interface BankDetails {
+  accountTitle: string;
+  bankName: string;
+  iban?: string;
+  accountNumber?: string;
+  amount: number;
+  currency: string;
+  /** Code to quote in the transfer description. */
+  reference: string;
+}
+
+export interface BankTransferInput {
+  transactionReference: string;
+  paidOn: string;
+  payerName: string;
+  payerBank: string;
 }

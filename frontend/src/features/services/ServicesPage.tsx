@@ -6,14 +6,13 @@ import type { Service, StaffMember } from '../../types/domain';
 import { useFormat, useSession } from '../auth/AuthProvider';
 import { Card } from '../../components/ui/Card';
 import { Page, PageHeader } from '../../components/ui/PageHeader';
-import { Button } from '../../components/ui/Button';
+import { Button, ButtonLink } from '../../components/ui/Button';
 import { Badge } from '../../components/ui/Badge';
 import { Dialog } from '../../components/ui/Dialog';
 import { Checkbox, Switch, TextAreaField, TextField } from '../../components/ui/Field';
 import { Banner, EmptyState, QueryView } from '../../components/ui/States';
 import { useToast } from '../../components/ui/Toast';
 import { Lock, Pencil, Plus, Tag } from '../../components/icons';
-import { useBillingRedirect } from '../billing/useBilling';
 
 export function ServicesPage() {
   const { business } = useSession();
@@ -196,7 +195,6 @@ const PREVIEW = [
 ];
 
 function ServicesLocked() {
-  const billing = useBillingRedirect();
   return (
     <Page>
       <PageHeader title="Services & pricing" description="Set up your menu of services, prices and who does what." />
@@ -212,11 +210,12 @@ function ServicesLocked() {
               Add each service with its duration and price, choose which staff offer it, and hide services you are not taking bookings for. The AI receptionist then quotes your real prices on calls.
             </p>
           </div>
-          {billing.error !== undefined && <Banner tone="danger">{errorMessage(billing.error)}</Banner>}
-          <Button variant="primary" className="self-start" loading={billing.pending === 'checkout'} onClick={() => billing.startCheckout('/owner/settings')}>
+          <ButtonLink variant="primary" className="self-start" to="/owner/settings#billing">
             Upgrade to Pro
-          </Button>
-          <p className="type-body-sm text-ink-muted">You pay on Stripe’s secure page. Everything else in your dashboard keeps working on the Free plan.</p>
+          </ButtonLink>
+          <p className="type-body-sm text-ink-muted">
+            Rs 4,999 a month, by card through Safepay or by bank transfer. Everything else in your dashboard keeps working on the Free plan.
+          </p>
         </div>
         <div className="border-t border-line bg-surface p-6" aria-label="Preview of the Pro feature">
           <p className="mb-3 type-label text-ink-muted">Preview</p>

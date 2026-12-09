@@ -6,6 +6,7 @@ from app.models.billing import BusinessIntegration, StripeEvent, Subscription
 from app.models.customers import Customer
 from app.models.feed import ActivityEvent, Notification
 from app.models.identity import BusinessMembership, NotificationPreference, StaffInvitation, User, UserSession
+from app.models.payments import BillingAuditLog, Payment, PaymentEvent
 from app.models.receptionist import ReceptionistConfig, ReceptionistFaq
 from app.models.staff import Service, Staff, StaffBreak, StaffService, StaffTimeOff, StaffWorkingHours
 from app.models.tenancy import Business, BusinessHours
@@ -14,6 +15,7 @@ __all__ = [
     "Base",
     "ActivityEvent",
     "Appointment",
+    "BillingAuditLog",
     "Business",
     "BusinessHours",
     "BusinessIntegration",
@@ -23,6 +25,8 @@ __all__ = [
     "IdempotencyKey",
     "Notification",
     "NotificationPreference",
+    "Payment",
+    "PaymentEvent",
     "ReceptionistConfig",
     "ReceptionistFaq",
     "Service",

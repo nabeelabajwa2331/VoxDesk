@@ -6,15 +6,16 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError
 from app.db.enums import Plan
-from app.models import Business, BusinessHours, ReceptionistConfig, Subscription
+from app.models import Business, BusinessHours, ReceptionistConfig
 from app.schemas.session import BusinessOut, BusinessPatch, CancellationPolicy, NotificationPreferences
 from app.services.hours import replace_week, week_out
+from app.services.payments.entitlement import effective_plan
 
 
 def business_plan(db: Session, business_id: uuid.UUID) -> Plan:
-    """No subscription row = FREE. Stripe webhooks (step 6) keep the row current."""
-    subscription = db.get(Subscription, business_id)
-    return subscription.plan if subscription else Plan.FREE
+    """Pro only while the paid period (plus grace) lasts; no subscription row = FREE.
+    See app/services/payments/entitlement.py."""
+    return effective_plan(db, business_id)
 
 
 def require_pro(db: Session, business_id: uuid.UUID, message: str) -> None:

@@ -6,6 +6,7 @@ import type {
   Business,
   CancellationRequest,
   Customer,
+  Payment,
   Role,
   Slot,
   StaffMember,
@@ -40,16 +41,46 @@ const staffPrefs = new Map<string, Business['notifications']>();
 const passwords = new Map<string, string>();
 const subscriptions = new Map<string, Subscription>();
 const checkoutSessions = new Map<string, { businessId: string; paid: boolean }>();
+const payments = new Map<string, Payment[]>();
+
+const PRO_AMOUNT = 4999;
+const PRO_PRICE_LABEL = 'Rs 4,999 / month';
+const DEMO_TRANSFER_REVIEW_MS = 8000;
 
 function subscriptionFor(business: Business): Subscription {
   let s = subscriptions.get(business.id);
   if (!s) {
     s = business.plan === 'PRO'
-      ? { plan: 'PRO', status: 'ACTIVE', currentPeriodEnd: new Date(Date.now() + 12 * 86_400_000).toISOString(), cancelAtPeriodEnd: false, hasBillingAccount: true }
-      : { plan: 'FREE', status: 'NONE', cancelAtPeriodEnd: false, hasBillingAccount: false };
+      ? {
+          plan: 'PRO', status: 'ACTIVE', priceLabel: PRO_PRICE_LABEL, method: 'BANK_TRANSFER', autoRenew: false,
+          currentPeriodEnd: new Date(Date.now() + 12 * 86_400_000).toISOString(), cancelAtPeriodEnd: true, hasBillingAccount: false,
+        }
+      : { plan: 'FREE', status: 'NONE', cancelAtPeriodEnd: false, hasBillingAccount: false, autoRenew: false };
     subscriptions.set(business.id, s);
   }
-  return s;
+  const pending = (payments.get(business.id) ?? []).find((p) => p.status === 'PENDING_REVIEW');
+  return { ...s, pendingPayment: pending };
+}
+
+function paymentsFor(businessId: string): Payment[] {
+  let list = payments.get(businessId);
+  if (!list) payments.set(businessId, (list = []));
+  return list;
+}
+
+/** What the backend does when a payment is confirmed: one more month, stacked on the current period. */
+function grantMonth(business: Business, payment: Payment) {
+  const s = subscriptionFor(business);
+  const currentEnd = s.plan === 'PRO' && s.currentPeriodEnd ? new Date(s.currentPeriodEnd) : undefined;
+  const start = currentEnd && currentEnd.getTime() > Date.now() ? currentEnd : new Date();
+  const end = new Date(start);
+  end.setMonth(end.getMonth() + 1);
+  Object.assign(payment, { status: 'SUCCEEDED', periodStart: start.toISOString(), periodEnd: end.toISOString() });
+  subscriptions.set(business.id, {
+    plan: 'PRO', status: 'ACTIVE', priceLabel: PRO_PRICE_LABEL, method: payment.method, autoRenew: false,
+    currentPeriodEnd: end.toISOString(), cancelAtPeriodEnd: true, hasBillingAccount: false,
+  });
+  business.plan = 'PRO';
 }
 
 function data(): Db {
@@ -771,19 +802,53 @@ export const mockApi: VoxDeskApi = {
       const { business } = ctx('OWNER');
       return delay(subscriptionFor(business));
     },
+    async payments() {
+      const { business } = ctx('OWNER');
+      return delay([...paymentsFor(business.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+    },
     async createCheckout(input) {
       const { business } = ctx('OWNER');
-      if (subscriptionFor(business).plan === 'PRO') fail(409, 'CONFLICT', 'You are already on the Pro plan.');
-      const id = nextId('cs_demo');
+      if (input.method === 'SAFEPAY_RECURRING') fail(503, 'SERVER', 'Automatic monthly payments are not available yet.');
+      const id = nextId('track_demo');
       checkoutSessions.set(id, { businessId: business.id, paid: false });
       const q = new URLSearchParams({ mode: 'checkout', session: id, return: input.returnPath });
       return delay({ url: `/demo-stripe?${q}` }, 500);
     },
-    async createPortal(returnPath) {
+    async createPortal() {
+      return fail(409, 'CONFLICT', 'There is no billing portal. Renew from Settings.');
+    },
+    async bankDetails() {
       const { business } = ctx('OWNER');
-      if (!subscriptionFor(business).hasBillingAccount) fail(409, 'CONFLICT', 'There is no billing account yet. Upgrade first.');
-      const q = new URLSearchParams({ mode: 'portal', return: returnPath });
-      return delay({ url: `/demo-stripe?${q}` }, 400);
+      return delay({
+        accountTitle: 'VoxDesk AI (demo)',
+        bankName: 'Demo Bank',
+        iban: 'PK00DEMO0000000000000000',
+        amount: PRO_AMOUNT,
+        currency: 'PKR',
+        reference: `VDX-${business.id.replace(/[^a-z0-9]/gi, '').slice(-8).toUpperCase()}`,
+      });
+    },
+    async submitBankTransfer(input) {
+      const { business } = ctx('OWNER');
+      const reference = input.transactionReference.replace(/\s+/g, '').toUpperCase();
+      const fields: Record<string, string> = {};
+      if (!/^[A-Z0-9][A-Z0-9/_.-]{3,63}$/.test(reference)) fields.transactionReference = 'Enter the transaction ID / reference from your bank (4 to 64 letters or digits).';
+      if (!input.payerName.trim()) fields.payerName = 'This field is required.';
+      if (!input.payerBank.trim()) fields.payerBank = 'This field is required.';
+      if (!input.paidOn || input.paidOn > new Date().toISOString().slice(0, 10)) fields.paidOn = "The transfer date can't be in the future.";
+      if (Object.keys(fields).length) fail(422, 'VALIDATION', 'Please fix the highlighted fields.', fields);
+      const list = paymentsFor(business.id);
+      if (list.some((p) => p.status === 'PENDING_REVIEW')) fail(409, 'CONFLICT', "A bank transfer is already waiting for review. You'll be notified once it's checked.");
+      if ([...payments.values()].flat().some((p) => p.transactionReference === reference && p.status !== 'REJECTED'))
+        fail(409, 'CONFLICT', 'This transaction reference has already been submitted.');
+      const payment: Payment = {
+        id: nextId('pay'), method: 'BANK_TRANSFER', status: 'PENDING_REVIEW', amount: PRO_AMOUNT, currency: 'PKR',
+        transactionReference: reference, paidOn: input.paidOn, createdAt: new Date().toISOString(),
+      };
+      list.push(payment);
+      // Demo only: stands in for the VoxDesk team checking the bank statement.
+      setTimeout(() => grantMonth(business, payment), DEMO_TRANSFER_REVIEW_MS);
+      return delay(payment, 500);
     },
   },
 
@@ -844,31 +909,22 @@ export const mockApi: VoxDeskApi = {
 };
 
 /**
- * Stand-ins for what Stripe and the backend webhook do in production. Only the
- * demo checkout page calls these; the real app never changes the plan itself.
+ * Stand-in for what Safepay and the backend webhook do in production. Only the demo
+ * checkout page calls this; the real app never changes the plan itself.
  */
 export const demoStripe = {
   async pay(sessionId: string) {
     const { business } = ctx('OWNER');
     const session = checkoutSessions.get(sessionId);
     if (!session || session.businessId !== business.id) fail(404, 'NOT_FOUND', 'Checkout session not found.');
+    if (session.paid) return delay(undefined, 300);
     session.paid = true;
-    setTimeout(() => {
-      subscriptions.set(business.id, {
-        plan: 'PRO',
-        status: 'ACTIVE',
-        currentPeriodEnd: new Date(Date.now() + 30 * 86_400_000).toISOString(),
-        cancelAtPeriodEnd: false,
-        hasBillingAccount: true,
-      });
-      business.plan = 'PRO';
-    }, 2500);
+    const payment: Payment = {
+      id: nextId('pay'), method: 'SAFEPAY_CARD', status: 'CREATED', amount: PRO_AMOUNT, currency: 'PKR', createdAt: new Date().toISOString(),
+    };
+    paymentsFor(business.id).push(payment);
+    // The webhook confirms the payment a moment after the shopper returns.
+    setTimeout(() => grantMonth(business, payment), 2500);
     return delay(undefined, 800);
-  },
-  async setCancelAtPeriodEnd(cancel: boolean) {
-    const { business } = ctx('OWNER');
-    const s = subscriptionFor(business);
-    subscriptions.set(business.id, { ...s, cancelAtPeriodEnd: cancel });
-    return delay(undefined, 500);
   },
 };

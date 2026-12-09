@@ -4,12 +4,15 @@ import type {
   AppNotification,
   Appointment,
   AppointmentStatus,
+  BankDetails,
+  BankTransferInput,
   Business,
   CancellationRequest,
   CancellationRequestStatus,
   Customer,
   Integration,
   NotificationPreferences,
+  Payment,
   ReceptionistConfig,
   ReceptionistTestReply,
   Service,
@@ -141,10 +144,15 @@ export interface VoxDeskApi {
   };
   billing: {
     subscription(): Promise<Subscription>;
-    /** Creates a Stripe Checkout Session on the backend and returns its hosted URL. */
-    createCheckout(input: { plan: 'PRO'; returnPath: string }): Promise<{ url: string }>;
-    /** Creates a Stripe Customer Portal session for changing card, invoices or cancelling. */
+    /** Newest first. */
+    payments(): Promise<Payment[]>;
+    /** Starts a Safepay card payment on the backend and returns the hosted checkout URL. */
+    createCheckout(input: { plan: 'PRO'; method?: 'SAFEPAY_CARD' | 'SAFEPAY_RECURRING'; returnPath: string }): Promise<{ url: string }>;
+    /** Legacy Stripe Customer Portal; no longer used by the app. */
     createPortal(returnPath: string): Promise<{ url: string }>;
+    bankDetails(): Promise<BankDetails>;
+    /** Reports a bank transfer; it stays PENDING_REVIEW until the VoxDesk team verifies it. */
+    submitBankTransfer(input: BankTransferInput): Promise<Payment>;
   };
   me: {
     schedule(from: string, to: string): Promise<StaffSchedule>;

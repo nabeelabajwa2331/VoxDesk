@@ -135,8 +135,12 @@ export const httpApi: VoxDeskApi = {
   },
   billing: {
     subscription: () => get('/billing/subscription'),
-    createCheckout: (input) => post('/billing/checkout-session', { plan: input.plan, return_path: input.returnPath }),
+    payments: () => get('/billing/payments'),
+    createCheckout: (input) =>
+      post('/billing/checkout-session', { plan: input.plan, method: input.method ?? 'SAFEPAY_CARD', return_path: input.returnPath }),
     createPortal: (returnPath) => post('/billing/portal-session', { return_path: returnPath }),
+    bankDetails: () => get('/billing/bank-details'),
+    submitBankTransfer: (input) => post('/billing/bank-transfers', input),
   },
   me: {
     schedule: (from, to) => get('/me/schedule', { from, to }),
