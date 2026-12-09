@@ -172,10 +172,20 @@ def _bookable_staff(db: Session, ctx: AuthContext, staff_id: uuid.UUID, service:
 
 
 def _source(ctx: AuthContext) -> BookingSource:
+    if ctx.source is not None:  # e.g. AI_CALL for the AI receptionist
+        return ctx.source
     return BookingSource.OWNER if ctx.role == UserRole.OWNER else BookingSource.RECEPTION
 
 
-def create_appointment(db: Session, ctx: AuthContext, body: AppointmentCreate, key: str | None) -> AppointmentOut:
+def create_appointment(
+    db: Session,
+    ctx: AuthContext,
+    body: AppointmentCreate,
+    key: str | None,
+    status: AppointmentStatus = AppointmentStatus.CONFIRMED,
+) -> AppointmentOut:
+    """`status=PENDING` is for bookings that reception must confirm (AI receptionist with
+    "require confirmation" on); people booking in the dashboard always confirm."""
     op = "appointment.create"
     if replay := _replayed(db, ctx, op, key):
         return get_appointment(db, ctx, replay)
@@ -195,7 +205,7 @@ def create_appointment(db: Session, ctx: AuthContext, body: AppointmentCreate, k
         service_id=service.id,
         starts_at=body.start,
         ends_at=body.start + timedelta(minutes=service.duration_min),
-        status=AppointmentStatus.CONFIRMED,
+        status=status,
         source=_source(ctx),
         price=service.price,  # snapshot
         notes=body.notes,

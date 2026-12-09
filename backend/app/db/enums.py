@@ -103,6 +103,22 @@ class PaymentStatus(StrEnum):
     EXPIRED = "EXPIRED"  # checkout abandoned
 
 
+class CallMode(StrEnum):
+    BROWSER_TEST = "BROWSER_TEST"  # owner talking to the AI from the Receptionist page
+    PHONE = "PHONE"
+
+
+class CallOutcome(StrEnum):
+    IN_PROGRESS = "IN_PROGRESS"
+    BOOKED = "BOOKED"
+    CANCEL_REQUESTED = "CANCEL_REQUESTED"
+    CANCELLED = "CANCELLED"
+    MESSAGE = "MESSAGE"
+    TRANSFER_REQUESTED = "TRANSFER_REQUESTED"
+    INFO = "INFO"  # questions answered, nothing changed
+    ABANDONED = "ABANDONED"  # nothing said / connection lost
+
+
 def _pg_enum(cls: type[StrEnum], name: str) -> SAEnum:
     # Store the enum *values* (e.g. 'medium'), not the Python member names.
     return SAEnum(cls, name=name, values_callable=lambda e: [m.value for m in e])
@@ -123,3 +139,5 @@ activity_actor = _pg_enum(ActivityActor, "activity_actor")
 after_hours_mode = _pg_enum(AfterHoursMode, "after_hours_mode")
 payment_method = _pg_enum(PaymentMethod, "payment_method")
 payment_status = _pg_enum(PaymentStatus, "payment_status")
+call_mode = _pg_enum(CallMode, "call_mode")
+call_outcome = _pg_enum(CallOutcome, "call_outcome")

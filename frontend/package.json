@@ -12,6 +12,7 @@
         "check:mock": "node scripts/check-mock-api.mjs"
     },
     "dependencies": {
+        "livekit-client": "2.25.0",
         "lucide-react": "1.73.0",
         "react": "19.3.1",
         "react-dom": "19.3.1",

@@ -4,6 +4,8 @@ import type {
   Analytics,
   Appointment,
   Business,
+  Call,
+  CallDetail,
   CancellationRequest,
   Customer,
   Invitation,
@@ -198,6 +200,25 @@ function staffOut(s: StaffRecord, tz: string): StaffMember {
         ? 'INVITED'
         : 'NONE',
   };
+}
+
+/** A sample of what a finished AI call looks like (demo only). */
+function demoCallsFor(business: Business): CallDetail[] {
+  const started = new Date(Date.now() - 3 * 3_600_000);
+  return [
+    {
+      id: `call-demo-${business.id}`, mode: 'PHONE', outcome: 'BOOKED', callerName: 'Mahnoor', callerPhone: '0300 123 4567',
+      startedAt: started.toISOString(), endedAt: new Date(started.getTime() + 94_000).toISOString(), durationSeconds: 94,
+      summary: 'Booked Haircut with Ayesha tomorrow at 4:00 PM', createdAt: started.toISOString(),
+      transcript: [
+        { role: 'agent', text: `Assalam o alaikum, ${business.name}. Main aap ki kya madad kar sakti hoon?` },
+        { role: 'caller', text: 'Kal shaam ko haircut ka time mil jayega?' },
+        { role: 'agent', text: 'Ji, kal 4 baje Ayesha ke saath time khali hai. Book kar doon?' },
+        { role: 'caller', text: 'Haan, please. Mera naam Mahnoor hai, number 0300 1234567.' },
+        { role: 'agent', text: 'Shukriya Mahnoor, kal 4 baje haircut book ho gaya hai.' },
+      ],
+    },
+  ];
 }
 
 function inviteOut(i: DemoInvite): Invitation {
@@ -968,6 +989,26 @@ export const mockApi: VoxDeskApi = {
         reply = faq.answer;
       }
       return delay({ reply, intent, note: 'Demo reply worked out in your browser. Live calls are answered by the VoxDesk voice service.' }, 700);
+    },
+    async startTestCall() {
+      ctx('OWNER');
+      return fail(503, 'SERVER', 'Voice calls need the real VoxDesk server. This demo runs in your browser only, so use the text test instead.');
+    },
+    async calls() {
+      const { business } = ctx('OWNER');
+      return delay(
+        demoCallsFor(business).map((call) => {
+          const summary: Partial<CallDetail> = { ...call };
+          delete summary.transcript; // the list has no transcripts, like the real API
+          return summary as Call;
+        }),
+      );
+    },
+    async call(id) {
+      const { business } = ctx('OWNER');
+      const call = demoCallsFor(business).find((c) => c.id === id);
+      if (!call) fail(404, 'NOT_FOUND', 'Call not found.');
+      return delay(call);
     },
   },
 

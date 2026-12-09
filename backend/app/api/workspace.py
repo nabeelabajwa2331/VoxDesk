@@ -1,5 +1,6 @@
 """Routes for activity, notifications, analytics, receptionist settings and integrations."""
 
+import uuid
 from datetime import date
 from typing import Annotated
 
@@ -19,7 +20,9 @@ from app.schemas.workspace import (
     TestMessageIn,
     TestReplyOut,
 )
-from app.services import analytics, feed, integrations, receptionist
+from app.core import ratelimit
+from app.schemas.calls import CallDetailOut, CallOut, TestCallOut
+from app.services import analytics, calls, feed, integrations, receptionist
 from app.services.auth import AuthContext
 
 OWNER = require_roles(UserRole.OWNER)
@@ -63,6 +66,23 @@ def put_receptionist(body: ReceptionistConfigIn, ctx: AuthContext = Depends(OWNE
 @router.post("/receptionist/test", response_model=TestReplyOut, tags=["receptionist"])
 def test_receptionist(body: TestMessageIn, ctx: AuthContext = Depends(OWNER), db: Session = Depends(get_db)):
     return receptionist.test_reply(db, ctx, body.message)
+
+
+@router.post("/receptionist/test-call", response_model=TestCallOut, status_code=201, tags=["receptionist"])
+def start_test_call(ctx: AuthContext = Depends(OWNER), db: Session = Depends(get_db)):
+    """Owner talks to the AI receptionist from the browser (LiveKit room + join token)."""
+    ratelimit.check(f"test-call:business:{ctx.business_id}", limit=20, window_seconds=3600)
+    return calls.start_test_call(db, ctx)
+
+
+@router.get("/receptionist/calls", response_model=list[CallOut], tags=["receptionist"])
+def list_calls(ctx: AuthContext = Depends(OWNER), db: Session = Depends(get_db)):
+    return calls.list_calls(db, ctx)
+
+
+@router.get("/receptionist/calls/{call_id}", response_model=CallDetailOut, tags=["receptionist"])
+def get_call(call_id: uuid.UUID, ctx: AuthContext = Depends(OWNER), db: Session = Depends(get_db)):
+    return calls.get_call(db, ctx, call_id)
 
 
 @router.get("/integrations", response_model=list[IntegrationOut], tags=["integrations"])

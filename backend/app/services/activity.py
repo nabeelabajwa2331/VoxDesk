@@ -24,7 +24,7 @@ def log_activity(
         ActivityEvent(
             business_id=ctx.business_id,
             kind=kind,
-            actor=_ACTOR[ctx.role],
+            actor=ctx.actor or _ACTOR[ctx.role],
             actor_user_id=ctx.user.id,
             summary=summary,
             appointment_id=appointment_id,

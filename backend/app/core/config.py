@@ -55,6 +55,23 @@ class Settings:
     smtp_user: str
     smtp_password: str
     mail_from: str
+    # AI receptionist (LiveKit Agents worker: python -m voice_agent dev). Empty keys = voice off.
+    livekit_url: str
+    livekit_api_key: str
+    livekit_api_secret: str
+    voice_agent_name: str
+    deepgram_api_key: str
+    deepgram_model: str
+    deepgram_language: str
+    openai_api_key: str
+    openai_model: str
+    eleven_api_key: str
+    elevenlabs_model: str
+    elevenlabs_voice_id: str
+
+    @property
+    def voice_configured(self) -> bool:
+        return all((self.livekit_url, self.livekit_api_key, self.livekit_api_secret))
 
     @property
     def is_development(self) -> bool:
@@ -97,4 +114,16 @@ def get_settings() -> Settings:
         smtp_user=os.environ.get("SMTP_USER", "").strip(),
         smtp_password=os.environ.get("SMTP_PASSWORD", ""),
         mail_from=os.environ.get("MAIL_FROM", "VoxDesk AI <no-reply@example.com>").strip(),
+        livekit_url=os.environ.get("LIVEKIT_URL", "").strip(),
+        livekit_api_key=os.environ.get("LIVEKIT_API_KEY", "").strip(),
+        livekit_api_secret=os.environ.get("LIVEKIT_API_SECRET", "").strip(),
+        voice_agent_name=os.environ.get("VOICE_AGENT_NAME", "voxdesk-receptionist").strip(),
+        deepgram_api_key=os.environ.get("DEEPGRAM_API_KEY", "").strip(),
+        deepgram_model=os.environ.get("DEEPGRAM_MODEL", "nova-3").strip(),
+        deepgram_language=os.environ.get("DEEPGRAM_LANGUAGE", "ur").strip(),
+        openai_api_key=os.environ.get("OPENAI_API_KEY", "").strip(),
+        openai_model=os.environ.get("OPENAI_MODEL", "gpt-4.1").strip(),
+        eleven_api_key=os.environ.get("ELEVEN_API_KEY", "").strip(),
+        elevenlabs_model=os.environ.get("ELEVENLABS_MODEL", "eleven_v4_turbo").strip(),
+        elevenlabs_voice_id=os.environ.get("ELEVENLABS_VOICE_ID", "").strip(),
     )

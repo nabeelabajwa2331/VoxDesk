@@ -144,6 +144,9 @@ export const httpApi: VoxDeskApi = {
     get: () => get('/receptionist'),
     update: (body) => put('/receptionist', body),
     test: (message) => post('/receptionist/test', { message }),
+    startTestCall: () => post('/receptionist/test-call'),
+    calls: () => get('/receptionist/calls'),
+    call: (id) => get(`/receptionist/calls/${id}`),
   },
   integrations: {
     list: () => get('/integrations'),

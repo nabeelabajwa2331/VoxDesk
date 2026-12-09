@@ -197,6 +197,12 @@ await api.auth.logout();
 ok((await code(api.auth.login('hira@glow.pk', 'glow-pass-1'))) === 'UNAUTHENTICATED', 'old password no longer works');
 ok((await api.auth.login('hira@glow.pk', 'glow-new-pass-2')).user.role === 'OWNER', 'new password works');
 
+console.log('ai receptionist calls (demo)');
+ok((await code(api.receptionist.startTestCall())) === 'SERVER', 'voice test calls explain they need the real server');
+const demoCalls = await api.receptionist.calls();
+ok(demoCalls.length === 1 && demoCalls[0].outcome === 'BOOKED' && !('transcript' in demoCalls[0]), 'recent calls list (no transcript in the list)');
+ok((await api.receptionist.call(demoCalls[0].id)).transcript.length > 0, 'call detail has the transcript');
+
 console.log(`\n${pass} passed, ${fail} failed`);
 await server.close();
 process.exit(fail ? 1 : 0);

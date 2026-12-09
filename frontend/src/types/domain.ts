@@ -292,6 +292,43 @@ export interface ReceptionistTestReply {
   note: string;
 }
 
+export type CallMode = 'BROWSER_TEST' | 'PHONE';
+export type CallOutcome =
+  | 'IN_PROGRESS'
+  | 'BOOKED'
+  | 'CANCEL_REQUESTED'
+  | 'CANCELLED'
+  | 'MESSAGE'
+  | 'TRANSFER_REQUESTED'
+  | 'INFO'
+  | 'ABANDONED';
+
+/** A conversation handled by the AI receptionist. */
+export interface Call {
+  id: string;
+  mode: CallMode;
+  outcome: CallOutcome;
+  callerName?: string;
+  callerPhone?: string;
+  startedAt?: string;
+  endedAt?: string;
+  durationSeconds?: number;
+  summary?: string;
+  appointmentId?: string;
+  createdAt: string;
+}
+
+export interface CallDetail extends Call {
+  transcript: { role: 'caller' | 'agent' | string; text: string; at?: string }[];
+}
+
+/** Everything the browser needs to join a test call's LiveKit room. */
+export interface TestCall {
+  callId: string;
+  url: string;
+  token: string;
+}
+
 export type IntegrationStatus = 'CONNECTED' | 'DISCONNECTED' | 'ERROR';
 
 export interface Integration {

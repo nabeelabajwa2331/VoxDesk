@@ -11,6 +11,7 @@ import { Checkbox, SelectField, Switch, TextAreaField, TextField } from '../../c
 import { Banner, ErrorState, Loading } from '../../components/ui/States';
 import { useToast } from '../../components/ui/Toast';
 import { Plus, Trash2 } from '../../components/icons';
+import { RecentCallsCard, VoiceCallCard } from './VoiceCall';
 
 const LANGUAGES = ['English', 'Urdu', 'Punjabi'];
 
@@ -178,7 +179,11 @@ function ReceptionistForm({ initial }: { initial: ReceptionistConfig }) {
           </Card>
         </div>
 
-        <TestPanel />
+        <div className="flex flex-col gap-6 self-start">
+          <VoiceCallCard />
+          <TestPanel />
+          <RecentCallsCard />
+        </div>
       </div>
 
       <div className="sticky bottom-20 z-10 flex flex-wrap items-center justify-end gap-3 rounded-lg border border-line bg-raised px-6 py-4 lg:bottom-4">
@@ -213,8 +218,8 @@ function TestPanel() {
   }
 
   return (
-    <Card className="self-start xl:sticky xl:top-6">
-      <CardHeader title="Test interaction" description="Type what a caller might say. Uses your saved settings." />
+    <Card>
+      <CardHeader title="Text test" description="Type what a caller might say. A quick check of your saved settings, without voice." />
       <div className="flex flex-col gap-4 px-6 pb-6">
         {log.length === 0 && <p className="type-body-sm text-ink-muted">Try “I want to book a haircut tomorrow” or “Do you have parking?”</p>}
         <ol className="flex flex-col gap-3" aria-live="polite">

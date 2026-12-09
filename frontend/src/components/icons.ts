@@ -21,6 +21,7 @@ export {
   Moon,
   Pencil,
   Phone,
+  PhoneOff,
   Plug,
   Plus,
   RefreshCw,

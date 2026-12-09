@@ -91,7 +91,7 @@ Every route in `frontend/src/api/http.ts` is implemented; see http://localhost:8
 | Cancellation requests | `app/services/cancellations.py` | Approve cancels the booking; retain obeys the business policy. |
 | Staff portal | `app/services/me.py` | `/me/schedule`, `/me/profile`. |
 | Feed, analytics | `app/services/{feed,analytics}.py` | Booking writes log activity and notify the assigned staff member in-app. |
-| Receptionist | `app/services/receptionist.py` | `/receptionist/test` is a rule-based preview until the voice agent exists. |
+| Receptionist | `app/services/receptionist.py`, `app/services/ai_receptionist.py`, `voice_agent/` | Settings and FAQs; `/receptionist/test` is a quick text preview. Voice calls: see "AI receptionist" below. |
 | Integrations | `app/services/integrations.py` | Google Calendar `connect` returns 409 until Google OAuth keys and the sync worker are added. |
 | Billing | `app/services/payments/` | Owners only. Pro is a paid-up period (Rs 4,999 / month); see "Billing" below. The earlier Stripe integration (`app/services/billing.py`, `POST /billing/webhook`, `/billing/portal-session`) is inactive and will be removed once Safepay is tested. |
 
@@ -135,6 +135,23 @@ Approve and reject show the payment and ask for confirmation (`--yes` skips it i
 ```powershell
 .venv\Scripts\python -m app.cli billing daily
 ```
+
+## AI receptionist
+
+A LiveKit Agents worker answers calls: Deepgram (speech to text) → OpenAI (language model and tools) → ElevenLabs (voice). Its tools are in `app/services/ai_receptionist.py` and reuse the dashboard's booking code, so the AI can't book a slot the database wouldn't allow and only sees its own salon. Everything it does is recorded with source `AI_CALL` and actor `AI`; each conversation is saved in `calls` (transcript, outcome, usage).
+
+Today calls come from the browser: Receptionist page → **Start test call** (`POST /api/receptionist/test-call` creates the call and a LiveKit token limited to that one room; the agent is dispatched with the call id in the signed token). Phone numbers (SIP) come next.
+
+1. Fill in the "AI receptionist" block of `.env` (LiveKit Cloud project keys, Deepgram, OpenAI, ElevenLabs).
+2. Run the worker next to the API:
+
+   ```powershell
+   .venv\Scripts\python -m voice_agent dev
+   ```
+
+3. In the frontend (real API, not mock mode), open Receptionist and start a test call. Test calls work even while the receptionist is switched off, and the bookings they make are real.
+
+The worker follows the receptionist settings: booking/cancellation rules, minimum notice and booking window, "require confirmation" (bookings are created as pending), after-hours mode, and the FAQs. Live call transfer comes with phone numbers; until then "speak to a person" notifies the owners to call back.
 
 ## Tests
 

@@ -23,7 +23,7 @@ from app.core.security import (
     new_session_token,
     verify_password,
 )
-from app.db.enums import UserRole
+from app.db.enums import ActivityActor, BookingSource, UserRole
 from app.models import Business, BusinessMembership, Staff, User, UserSession
 
 # Write last_seen_at at most this often, not on every request.
@@ -38,7 +38,11 @@ class AuthContext:
     user: User
     membership: BusinessMembership
     business: Business
-    session: UserSession
+    session: UserSession | None
+    # Set only for non-human callers (the AI receptionist): how bookings are sourced and
+    # who the activity feed names. People signed in through a session leave these unset.
+    source: BookingSource | None = None
+    actor: ActivityActor | None = None
 
     @property
     def business_id(self) -> uuid.UUID:

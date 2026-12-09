@@ -7,6 +7,8 @@ import type {
   BankDetails,
   BankTransferInput,
   Business,
+  Call,
+  CallDetail,
   CancellationRequest,
   CancellationRequestStatus,
   Customer,
@@ -27,6 +29,7 @@ import type {
   StaffSchedule,
   Subscription,
   Team,
+  TestCall,
 } from '../types/domain';
 
 export interface EmailSent {
@@ -168,6 +171,10 @@ export interface VoxDeskApi {
     get(): Promise<ReceptionistConfig>;
     update(config: ReceptionistConfig): Promise<ReceptionistConfig>;
     test(message: string): Promise<ReceptionistTestReply>;
+    /** Creates a voice test call; the browser joins it with the returned LiveKit token. */
+    startTestCall(): Promise<TestCall>;
+    calls(): Promise<Call[]>;
+    call(id: string): Promise<CallDetail>;
   };
   integrations: {
     list(): Promise<Integration[]>;
