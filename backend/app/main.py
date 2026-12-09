@@ -4,11 +4,13 @@ from fastapi import APIRouter, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import auth, booking, business, catalog, health, workspace
+from app.api import auth, billing, booking, business, catalog, health, workspace
 from app.api.errors import install_error_handlers
 from app.core.config import get_settings
+from app.services.billing import check_setup as check_billing_setup
 
 settings = get_settings()
+check_billing_setup()
 
 app = FastAPI(title="VoxDesk API", version="0.1.0", docs_url="/api/docs", openapi_url="/api/openapi.json")
 install_error_handlers(app)
@@ -46,4 +48,5 @@ api.include_router(business.router)
 api.include_router(catalog.router)
 api.include_router(booking.router)
 api.include_router(workspace.router)
+api.include_router(billing.router)
 app.include_router(api)

@@ -27,6 +27,12 @@ class Settings:
     cookie_secure: bool
     # "lax" when frontend and API share a site; "none" (with Secure) when they don't.
     cookie_samesite: str
+    # Frontend origin that Stripe sends the browser back to after Checkout / the portal.
+    app_base_url: str
+    # Stripe (billing). Empty means billing is not configured and /billing/* answers 503.
+    stripe_secret_key: str
+    stripe_webhook_secret: str
+    stripe_price_pro: str
 
     @property
     def is_development(self) -> bool:
@@ -47,4 +53,8 @@ def get_settings() -> Settings:
         session_ttl_days=int(os.environ.get("SESSION_TTL_DAYS", "30")),
         cookie_secure=_bool(os.environ.get("COOKIE_SECURE", "false" if app_env == "development" else "true")),
         cookie_samesite=os.environ.get("COOKIE_SAMESITE", "lax").lower(),
+        app_base_url=os.environ.get("APP_BASE_URL", "http://localhost:5173").rstrip("/"),
+        stripe_secret_key=os.environ.get("STRIPE_SECRET_KEY", ""),
+        stripe_webhook_secret=os.environ.get("STRIPE_WEBHOOK_SECRET", ""),
+        stripe_price_pro=os.environ.get("STRIPE_PRICE_PRO", ""),
     )

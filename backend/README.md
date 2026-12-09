@@ -76,7 +76,7 @@ Every route in `frontend/src/api/http.ts` is implemented; see http://localhost:8
 | Feed, analytics | `app/services/{feed,analytics}.py` | Booking writes log activity and notify the assigned staff member in-app. |
 | Receptionist | `app/services/receptionist.py` | `/receptionist/test` is a rule-based preview until the voice agent exists. |
 | Integrations | `app/services/integrations.py` | Google Calendar `connect` returns 409 until Google OAuth keys and the sync worker are added. |
-| Billing | not yet | `/billing/*` (Stripe) is a later step. |
+| Billing | `app/services/billing.py` | Owners only. Checkout and Customer Portal sessions are created on Stripe; the `subscriptions` row (the plan) is written only by the signed webhook `POST /api/billing/webhook`, de-duplicated through `stripe_events`. The Stripe SDK loads only once all three `STRIPE_*` settings are set; until then the API runs normally, `GET /billing/subscription` still answers from the database, and checkout, portal and webhook answer 503. |
 
 ## Rules enforced by the database
 
@@ -85,3 +85,16 @@ Every route in `frontend/src/api/http.ts` is implemented; see http://localhost:8
 - **Unique customer phone per business:** checked on the E.164 form (`+923001112233`), which the app derives using `businesses.default_country`.
 - **One open cancellation request per appointment, and one live invitation per staff member:** both enforced with partial unique indexes.
 - **A STAFF membership must be linked to a staff row:** enforced with a CHECK constraint.
+
+## Stripe billing (local)
+
+1. In the Stripe dashboard (test mode), create a product with a recurring price for Pro and put its `price_...` id in `STRIPE_PRICE_PRO`, plus `STRIPE_SECRET_KEY` (`sk_test_...`), in `backend/.env`.
+2. Forward webhooks with the Stripe CLI and copy the `whsec_...` it prints into `STRIPE_WEBHOOK_SECRET`:
+
+   ```sh
+   stripe listen --forward-to localhost:8000/api/billing/webhook      --events checkout.session.completed,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted
+   ```
+
+3. Run the frontend against the API (`VITE_USE_MOCKS=false`), sign in as an owner, upgrade from Settings and pay with card `4242 4242 4242 4242`.
+
+In production, add the same events to a dashboard webhook endpoint pointing at `https://<api>/api/billing/webhook`, and set `APP_BASE_URL` to the frontend's origin.
