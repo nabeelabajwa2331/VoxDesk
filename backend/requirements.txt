@@ -9,5 +9,5 @@ tzdata>=2024.1
 phonenumbers>=8.13
 stripe>=11
 # AI receptionist (voice_agent worker + test-call tokens)
-livekit-agents[deepgram,openai,elevenlabs,silero]~=1.9
+livekit-agents[deepgram,openai,google,elevenlabs,silero]~=1.9
 livekit-api>=2.0

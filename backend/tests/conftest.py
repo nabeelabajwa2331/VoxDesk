@@ -39,7 +39,7 @@ os.environ.update(
 # Tests never use real service keys from backend/.env (no network calls, no charges).
 for key in (
     "SAFEPAY_API_KEY", "SAFEPAY_SECRET_KEY", "SAFEPAY_WEBHOOK_SECRET", "STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "STRIPE_PRICE_PRO",
-    "LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "DEEPGRAM_API_KEY", "OPENAI_API_KEY", "ELEVEN_API_KEY",
+    "LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET", "DEEPGRAM_API_KEY", "OPENAI_API_KEY", "GOOGLE_API_KEY", "ELEVEN_API_KEY",
     "SMTP_USER", "SMTP_PASSWORD",
 ):
     os.environ[key] = ""

@@ -63,6 +63,10 @@ class Settings:
     deepgram_api_key: str
     deepgram_model: str
     deepgram_language: str
+    llm_provider: str  # "gemini" (free tier) or "openai"
+    google_api_key: str
+    gemini_model: str
+    gemini_thinking: str  # MINIMAL / LOW / ...: less thinking = faster replies on a call
     openai_api_key: str
     openai_model: str
     eleven_api_key: str
@@ -121,6 +125,10 @@ def get_settings() -> Settings:
         deepgram_api_key=os.environ.get("DEEPGRAM_API_KEY", "").strip(),
         deepgram_model=os.environ.get("DEEPGRAM_MODEL", "nova-3").strip(),
         deepgram_language=os.environ.get("DEEPGRAM_LANGUAGE", "ur").strip(),
+        llm_provider=os.environ.get("LLM_PROVIDER", "gemini").strip().lower(),
+        google_api_key=os.environ.get("GOOGLE_API_KEY", "").strip(),
+        gemini_model=os.environ.get("GEMINI_MODEL", "gemini-3.5-flash").strip(),
+        gemini_thinking=os.environ.get("GEMINI_THINKING", "MINIMAL").strip().upper(),
         openai_api_key=os.environ.get("OPENAI_API_KEY", "").strip(),
         openai_model=os.environ.get("OPENAI_MODEL", "gpt-4.1").strip(),
         eleven_api_key=os.environ.get("ELEVEN_API_KEY", "").strip(),

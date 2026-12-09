@@ -21,7 +21,9 @@ from livekit.agents import (
     function_tool,
 )
 from livekit.agents.llm import ChatMessage
-from livekit.plugins import deepgram, elevenlabs, openai, silero
+from livekit.agents.types import APIConnectOptions
+from livekit.agents.voice.agent_session import SessionConnectOptions
+from livekit.plugins import deepgram, elevenlabs, google, openai, silero
 
 from app.core.config import get_settings
 from app.db import new_session
@@ -150,11 +152,26 @@ def _given(**kwargs) -> dict:
     return {k: v for k, v in kwargs.items() if v}
 
 
+def _llm(s):
+    """The language model, chosen with LLM_PROVIDER in .env."""
+    if s.llm_provider == "openai":
+        return openai.LLM(**_given(model=s.openai_model, api_key=s.openai_api_key))
+    if s.llm_provider == "gemini":
+        thinking = {"thinking_level": s.gemini_thinking} if s.gemini_thinking else None
+        return google.LLM(**_given(model=s.gemini_model, api_key=s.google_api_key, thinking_config=thinking))
+    raise ValueError(f"LLM_PROVIDER must be 'gemini' or 'openai', not {s.llm_provider!r}")
+
+
+# Gemini's free tier can take 10+ seconds to start answering; the default 10 s timeout (then
+# 3 retries) would cut it off and leave the caller waiting even longer.
+CONN_OPTIONS = SessionConnectOptions(llm_conn_options=APIConnectOptions(timeout=30.0, max_retry=1))
+
+
 def _session_components(vad=None):
     s = get_settings()
     return dict(
         stt=deepgram.STT(**_given(model=s.deepgram_model, language=s.deepgram_language, api_key=s.deepgram_api_key)),
-        llm=openai.LLM(**_given(model=s.openai_model, api_key=s.openai_api_key)),
+        llm=_llm(s),
         tts=elevenlabs.TTS(**_given(model=s.elevenlabs_model, voice_id=s.elevenlabs_voice_id, api_key=s.eleven_api_key)),
         vad=vad or silero.VAD.load(),
     )
@@ -164,17 +181,23 @@ SERVICE_DOWN_APOLOGY = (
     "معذرت، ہمارے سسٹم میں ابھی تکنیکی مسئلہ ہے۔ براہِ کرم تھوڑی دیر بعد دوبارہ کال کریں۔ "
     "Sorry, we're having a technical problem. Please call again a little later."
 )
-_SERVICE_NAMES = {"llm_error": "language model (OpenAI)", "stt_error": "speech-to-text (Deepgram)", "tts_error": "voice (ElevenLabs)"}
+_SERVICE_NAMES = {"stt_error": "speech-to-text (Deepgram)", "tts_error": "voice (ElevenLabs)"}
+_LLM_NAMES = {"gemini": "Gemini", "openai": "OpenAI"}
 
 
 def _describe_failure(err) -> str:
-    """A one-line reason the owner can act on, e.g. 'AI service error: language model (OpenAI) has no credits left'."""
-    service = _SERVICE_NAMES.get(getattr(err, "type", ""), "AI service")
+    """A one-line reason the owner can act on, e.g. 'AI service error: language model (Gemini) has no credits left'."""
+    kind = getattr(err, "type", "")
+    if kind == "llm_error":
+        provider = get_settings().llm_provider
+        service = f"language model ({_LLM_NAMES.get(provider, provider)})"
+    else:
+        service = _SERVICE_NAMES.get(kind, "AI service")
     cause = getattr(err, "error", err)
     text = f"{cause} {getattr(cause, 'body', '')}".lower()
     status = getattr(cause, "status_code", None)
-    if "insufficient_quota" in text or "credit" in text or "quota" in text:
-        reason = "has no credits left"
+    if "insufficient_quota" in text or "credit" in text or "quota" in text or "resource_exhausted" in text:
+        reason = "has no credits or free quota left"
     elif status in (401, 403):
         reason = "rejected the API key"
     elif status == 429:
@@ -203,7 +226,7 @@ async def entrypoint(ctx: JobContext) -> None:
     transcript: list[dict] = []
     started: datetime = now_utc()
 
-    session = AgentSession(**_session_components(ctx.proc.userdata.get("vad")))
+    session = AgentSession(**_session_components(ctx.proc.userdata.get("vad")), conn_options=CONN_OPTIONS)
 
     @session.on("conversation_item_added")
     def _on_item(event: ConversationItemAddedEvent) -> None:

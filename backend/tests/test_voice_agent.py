@@ -29,6 +29,24 @@ def test_tool_call_reaches_the_database(db, salon):  # noqa: F811
     assert booked["ok"] and agent.state.outcome == CallOutcome.BOOKED
 
 
+def test_language_model_follows_llm_provider():
+    from dataclasses import replace
+
+    from livekit.plugins import google, openai
+
+    from app.core.config import get_settings
+    from voice_agent.agent import _llm
+
+    s = replace(get_settings(), google_api_key="test-key", openai_api_key="test-key")
+    assert isinstance(_llm(replace(s, llm_provider="gemini")), google.LLM)
+    assert isinstance(_llm(replace(s, llm_provider="openai")), openai.LLM)
+    try:
+        _llm(replace(s, llm_provider="nope"))
+        raise AssertionError("expected ValueError")
+    except ValueError:
+        pass
+
+
 def test_service_failures_are_described_for_the_owner():
     from types import SimpleNamespace
 
@@ -40,7 +58,9 @@ def test_service_failures_are_described_for_the_owner():
         return SimpleNamespace(type=kind, recoverable=False, error=APIStatusError("error", status_code=status, body=body))
 
     no_credits = err("llm_error", 429, {"code": "credit_balance_exhausted", "type": "insufficient_quota"})
-    assert _describe_failure(no_credits) == "AI service error: language model (OpenAI) has no credits left"
+    assert _describe_failure(no_credits) == "AI service error: language model (Gemini) has no credits or free quota left"
+    free_tier_used_up = err("llm_error", 429, {"status": "RESOURCE_EXHAUSTED"})
+    assert "free quota" in _describe_failure(free_tier_used_up)
     assert _describe_failure(err("tts_error", 401, None)) == "AI service error: voice (ElevenLabs) rejected the API key"
     assert _describe_failure(err("stt_error", 500, None)) == "AI service error: speech-to-text (Deepgram) failed"
 

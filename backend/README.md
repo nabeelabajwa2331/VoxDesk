@@ -138,11 +138,11 @@ Approve and reject show the payment and ask for confirmation (`--yes` skips it i
 
 ## AI receptionist
 
-A LiveKit Agents worker answers calls: Deepgram (speech to text) → OpenAI (language model and tools) → ElevenLabs (voice). Its tools are in `app/services/ai_receptionist.py` and reuse the dashboard's booking code, so the AI can't book a slot the database wouldn't allow and only sees its own salon. Everything it does is recorded with source `AI_CALL` and actor `AI`; each conversation is saved in `calls` (transcript, outcome, usage).
+A LiveKit Agents worker answers calls: Deepgram (speech to text) → Gemini or OpenAI (language model and tools; `LLM_PROVIDER`, Gemini by default) → ElevenLabs (voice). Its tools are in `app/services/ai_receptionist.py` and reuse the dashboard's booking code, so the AI can't book a slot the database wouldn't allow and only sees its own salon. Everything it does is recorded with source `AI_CALL` and actor `AI`; each conversation is saved in `calls` (transcript, outcome, usage).
 
 Today calls come from the browser: Receptionist page → **Start test call** (`POST /api/receptionist/test-call` creates the call and a LiveKit token limited to that one room; the agent is dispatched with the call id in the signed token). Phone numbers (SIP) come next.
 
-1. Fill in the "AI receptionist" block of `.env` (LiveKit Cloud project keys, Deepgram, OpenAI, ElevenLabs).
+1. Fill in the "AI receptionist" block of `.env` (LiveKit Cloud project keys, Deepgram, Google AI Studio or OpenAI, ElevenLabs).
 2. Run the worker next to the API:
 
    ```powershell
