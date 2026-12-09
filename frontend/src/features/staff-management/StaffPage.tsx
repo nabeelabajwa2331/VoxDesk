@@ -2,11 +2,12 @@ import { useState, type FormEvent } from 'react';
 import { api, errorMessage, isApiError } from '../../api';
 import type { StaffInput } from '../../api';
 import { useMutation, useQuery } from '../../lib/query';
-import type { Service, StaffMember } from '../../types/domain';
+import type { Service, StaffLogin, StaffMember } from '../../types/domain';
 import { Card } from '../../components/ui/Card';
 import { Page, PageHeader } from '../../components/ui/PageHeader';
 import { Button } from '../../components/ui/Button';
-import { Badge } from '../../components/ui/Badge';
+import { Badge, type BadgeTone } from '../../components/ui/Badge';
+import { InviteDialog } from '../team/InviteDialog';
 import { Avatar } from '../../components/ui/Avatar';
 import { ConfirmDialog, Dialog } from '../../components/ui/Dialog';
 import { Checkbox, TextField } from '../../components/ui/Field';
@@ -59,6 +60,7 @@ export function StaffPage() {
                     <span className="text-ink-muted">{s.monthCount} this month</span>
                   </div>
                   <Badge tone={s.active ? 'success' : 'neutral'}>{s.active ? 'Active' : 'Inactive'}</Badge>
+                  <Badge tone={LOGIN[s.login].tone}>{LOGIN[s.login].label}</Badge>
                   <Button size="sm" icon={<Pencil size={16} strokeWidth={1.75} aria-hidden="true" />} onClick={() => setEditing(s)}>
                     Edit
                   </Button>
@@ -87,9 +89,16 @@ export function StaffPage() {
   );
 }
 
+const LOGIN: Record<StaffLogin, { label: string; tone: BadgeTone }> = {
+  NONE: { label: 'No login', tone: 'neutral' },
+  INVITED: { label: 'Invited', tone: 'warning' },
+  ACTIVE: { label: 'Has login', tone: 'success' },
+};
+
 function StaffProfileDrawer({ member, services, onClose, onEdit }: { member: StaffMember; services: string[]; onClose: () => void; onEdit: () => void }) {
   const toast = useToast();
   const [confirm, setConfirm] = useState(false);
+  const [inviting, setInviting] = useState(false);
   const toggle = useMutation(() => api.staff.setActive(member.id, !member.active), { invalidates: ['staff', 'availability'] });
 
   async function doToggle() {
@@ -141,6 +150,19 @@ function StaffProfileDrawer({ member, services, onClose, onEdit }: { member: Sta
           <dd className="m-0">
             {member.upcomingCount} upcoming, {member.monthCount} this month
           </dd>
+          <dt className="type-label text-ink-muted">Login</dt>
+          <dd className="m-0 flex flex-col items-start gap-2">
+            <Badge tone={LOGIN[member.login].tone}>{LOGIN[member.login].label}</Badge>
+            {member.login === 'ACTIVE' ? (
+              <span className="type-body-sm text-ink-muted">Remove or restore their access in Settings → Team.</span>
+            ) : member.active ? (
+              <Button size="sm" onClick={() => setInviting(true)}>
+                {member.login === 'INVITED' ? 'Send a new invitation' : 'Invite to sign in'}
+              </Button>
+            ) : (
+              <span className="type-body-sm text-ink-muted">Activate this staff member to invite them.</span>
+            )}
+          </dd>
         </dl>
         <div>
           <h3 className="type-label text-ink-muted">Services</h3>
@@ -164,6 +186,9 @@ function StaffProfileDrawer({ member, services, onClose, onEdit }: { member: Sta
         body="They will not be offered for new bookings. Existing appointments stay as they are, so move or cancel them if needed."
         confirmLabel="Deactivate"
       />
+      {inviting && (
+        <InviteDialog open onClose={() => setInviting(false)} role="STAFF" staff={{ id: member.id, name: member.name, email: member.email }} />
+      )}
     </Dialog>
   );
 }

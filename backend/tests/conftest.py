@@ -41,6 +41,7 @@ for key in ("SAFEPAY_API_KEY", "SAFEPAY_SECRET_KEY", "SAFEPAY_WEBHOOK_SECRET", "
 
 import uuid  # noqa: E402
 from dataclasses import dataclass  # noqa: E402
+from datetime import UTC, datetime  # noqa: E402
 
 import pytest  # noqa: E402
 from alembic import command  # noqa: E402
@@ -73,6 +74,17 @@ def database():
     yield
 
 
+@pytest.fixture(autouse=True)
+def outbox():
+    """Capture emails instead of sending them, and start each test with fresh rate limits."""
+    from app.core import mailer, ratelimit
+
+    mailer.outbox = []
+    ratelimit.reset()
+    yield mailer.outbox
+    mailer.outbox = None
+
+
 @pytest.fixture()
 def db():
     from app.db import new_session
@@ -88,6 +100,7 @@ class Tenant:
     receptionist: TestClient
     staff: TestClient
     owner_email: str
+    staff_id: uuid.UUID
 
 
 def _login(email: str) -> TestClient:
@@ -118,7 +131,7 @@ def make_tenant(db):
         db.flush()
         emails = {role: f"{role.value.lower()}-{tag}@example.com" for role in UserRole}
         for role, email in emails.items():
-            user = User(email=email, name=role.value.title(), password_hash=password_hash)
+            user = User(email=email, name=role.value.title(), password_hash=password_hash, email_verified_at=datetime.now(UTC))
             db.add(user)
             db.flush()
             db.add(BusinessMembership(business_id=business.id, user_id=user.id, role=role,
@@ -130,6 +143,7 @@ def make_tenant(db):
             receptionist=_login(emails[UserRole.RECEPTIONIST]),
             staff=_login(emails[UserRole.STAFF]),
             owner_email=emails[UserRole.OWNER],
+            staff_id=staff.id,
         )
 
     return make

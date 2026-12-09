@@ -11,18 +11,29 @@ import type {
   CancellationRequestStatus,
   Customer,
   Integration,
+  Invitation,
+  InvitationPreview,
+  InviteInput,
   NotificationPreferences,
   Payment,
   ReceptionistConfig,
   ReceptionistTestReply,
   Service,
   Session,
+  SignUpInput,
   Slot,
   StaffMember,
   StaffProfile,
   StaffSchedule,
   Subscription,
+  Team,
 } from '../types/domain';
+
+export interface EmailSent {
+  message: string;
+  /** Demo mode only: the link the email would contain. The real server never returns it. */
+  demoLink?: string;
+}
 
 export interface AppointmentQuery {
   from?: string;
@@ -86,6 +97,23 @@ export interface VoxDeskApi {
     login(email: string, password: string): Promise<Session>;
     logout(): Promise<void>;
     changePassword(current: string, next: string): Promise<void>;
+    /** Creates the salon; always answers with a "check your email" message. */
+    signUp(input: SignUpInput): Promise<EmailSent>;
+    resendVerification(email: string): Promise<EmailSent>;
+    /** Uses the emailed confirmation link and signs the owner in. */
+    verifyEmail(token: string): Promise<Session>;
+  };
+  team: {
+    get(): Promise<Team>;
+    invite(input: InviteInput): Promise<Invitation>;
+    resendInvitation(id: string): Promise<Invitation>;
+    revokeInvitation(id: string): Promise<void>;
+    setMemberActive(membershipId: string, active: boolean): Promise<void>;
+  };
+  invitations: {
+    preview(token: string): Promise<InvitationPreview>;
+    /** `name` is needed only for a new account. Signs the person in. */
+    accept(token: string, input: { name?: string; password: string }): Promise<Session>;
   };
   business: {
     update(patch: Partial<Omit<Business, 'id' | 'plan'>>): Promise<Business>;

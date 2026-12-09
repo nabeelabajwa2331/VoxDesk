@@ -1,6 +1,7 @@
 """Staff, services, customers and appointments (frontend types of the same names)."""
 
 import uuid
+from typing import Literal
 
 from pydantic import Field
 
@@ -32,6 +33,8 @@ class StaffOut(CamelModel):
     working_hours: list[DayHours | None]
     upcoming_count: int
     month_count: int
+    # Sign-in state: NONE (no login), INVITED (open email invitation), ACTIVE (has a login).
+    login: Literal["NONE", "INVITED", "ACTIVE"] = "NONE"
 
 
 class StaffCreate(CamelModel):

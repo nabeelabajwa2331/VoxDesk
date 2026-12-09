@@ -127,8 +127,11 @@ export function IntroPage() {
                 VoxDesk AI answers calls in Urdu and English, books appointments from your live schedule, and keeps your owner, reception and staff dashboards in sync.
               </p>
               <div data-reveal className="flex flex-wrap gap-3" style={delay(360)}>
-                <Link to="/login" className={buttonClass('primary', 'md', 'no-underline')}>
-                  Sign in to your dashboard
+                <Link to="/signup" className={buttonClass('primary', 'md', 'no-underline')}>
+                  Create your salon
+                </Link>
+                <Link to="/login" className={buttonClass('outline', 'md', 'no-underline')}>
+                  Sign in
                 </Link>
                 <button type="button" onClick={() => goTo(1)} className={buttonClass('outline')}>
                   See how it works
@@ -229,10 +232,13 @@ export function IntroPage() {
               Ready to see your salon’s day at a glance?
             </h2>
             <p data-reveal className="max-w-xl text-ink-muted" style={delay(220)}>
-              Sign in with the account your salon gave you. Start on the Free plan and move to Pro when you want to manage services and prices.
+              Create your salon in a minute and invite your receptionist and staff by email. Start on the Free plan and move to Pro when you want to manage services and prices.
             </p>
-            <div data-reveal style={delay(320)}>
-              <Link to="/login" className={buttonClass('primary', 'md', 'no-underline px-6')}>
+            <div data-reveal className="flex flex-wrap justify-center gap-3" style={delay(320)}>
+              <Link to="/signup" className={buttonClass('primary', 'md', 'no-underline px-6')}>
+                Create your salon
+              </Link>
+              <Link to="/login" className={buttonClass('outline', 'md', 'no-underline px-6')}>
                 Sign in
               </Link>
             </div>

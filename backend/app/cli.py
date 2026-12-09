@@ -18,7 +18,6 @@ import getpass
 import re
 import sys
 import uuid
-from datetime import time
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlalchemy import select
@@ -28,8 +27,9 @@ from sqlalchemy.orm import Session
 from app.core.security import MIN_PASSWORD_LENGTH, hash_password
 from app.db import new_session
 from app.db.enums import UserRole
-from app.models import Business, BusinessHours, BusinessMembership, Staff, User
-from app.services.business import default_receptionist_config
+from app.models import Business, BusinessMembership, Staff, User
+from app.services.common import now_utc
+from app.services.onboarding import create_business_with_owner
 
 MAX_PASSWORD_LENGTH = 1024  # same limit as LoginIn, so every password created here can sign in
 EMAIL = re.compile(r"^\S+@\S+\.\S+$")  # same rule as app/schemas/common.py
@@ -121,15 +121,16 @@ def create_owner(args: argparse.Namespace) -> int:
                 raise CliError(DUPLICATE_MESSAGES["uq_users_email"])
             password = _read_password(args, email)
 
-            business = Business(name=business_name, time_zone=args.time_zone, currency=currency)
-            # Mon-Sat 10:00-20:00 to start; the owner can change it in Settings.
-            business.hours = [BusinessHours(weekday=d, opens_at=time(10), closes_at=time(20)) for d in range(1, 7)]
-            db.add(business)
-            db.flush()
-
-            user = User(email=email, name=name, phone=_optional_phone(args.phone), password_hash=hash_password(password))
-            db.add_all([user, default_receptionist_config(business)])
-            _save_user_then(db, lambda: BusinessMembership(business_id=business.id, user_id=user.id, role=UserRole.OWNER))
+            # Same code path as the website sign-up; created by the admin, so already verified.
+            try:
+                business, _, _ = create_business_with_owner(
+                    db, business_name=business_name, owner_name=name, email=email, password=password,
+                    phone=_optional_phone(args.phone), time_zone=args.time_zone, currency=currency, verified=True,
+                )
+            except IntegrityError:
+                db.rollback()
+                raise CliError(DUPLICATE_MESSAGES["uq_users_email"]) from None
+            _save(db)
             business_id = business.id
     except CliError as exc:
         print(exc, file=sys.stderr)
@@ -184,7 +185,9 @@ def add_member(args: argparse.Namespace) -> int:
             if created:
                 name = _required_text(args.name, "--name (needed for a new user)")
                 password = _read_password(args, email)
-                user = User(email=email, name=name, phone=_optional_phone(args.phone), password_hash=hash_password(password))
+                # Created by the admin, so treated as verified (email invitations are the normal way).
+                user = User(email=email, name=name, phone=_optional_phone(args.phone), password_hash=hash_password(password),
+                            email_verified_at=now_utc())
                 db.add(user)
             else:
                 # Existing account: never prompt for or change its password.
@@ -331,7 +334,9 @@ def main(argv: list[str] | None = None) -> int:
     owner.add_argument("--currency", default="PKR")
     owner.set_defaults(func=create_owner)
 
-    member = commands.add_parser("add-member", help="give a person a login in an existing business", allow_abbrev=False)
+    member = commands.add_parser(
+        "add-member", help="emergency only: give a person a login directly (owners normally invite by email from Settings)", allow_abbrev=False
+    )
     member.add_argument("--password", help=argparse.SUPPRESS)
     member.add_argument("--business-id", required=True)
     member.add_argument("--role", required=True, choices=[r.value for r in UserRole])

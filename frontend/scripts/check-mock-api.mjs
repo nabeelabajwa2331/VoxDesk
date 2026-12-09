@@ -144,6 +144,46 @@ ok(new Date(afterPay.currentPeriodEnd) > new Date(afterReview.currentPeriodEnd) 
 const history = await api.billing.payments();
 ok(history.length === 2 && history.every((p) => p.status === 'SUCCEEDED'), 'payment history lists both payments');
 
+console.log('sign-up and team invitations (demo)');
+await api.auth.logout();
+ok((await code(api.auth.signUp({ businessName: 'Glow', name: 'Hira', email: 'bad', password: 'short' }))) === 'VALIDATION', 'sign-up validates input');
+const signed = await api.auth.signUp({ businessName: 'Glow Studio', name: 'Hira Shah', email: 'hira@glow.pk', password: 'glow-pass-1' });
+ok(signed.demoLink?.startsWith('/verify-email/'), 'sign-up returns a confirmation link (demo)');
+ok((await code(api.auth.login('hira@glow.pk', 'glow-pass-1'))) === 'EMAIL_NOT_VERIFIED', 'cannot sign in before confirming the email');
+const again = await api.auth.signUp({ businessName: 'Copy', name: 'X', email: 'sara@maisonstudio.pk', password: 'whatever-1' });
+ok(again.message === signed.message && !again.demoLink, 'registered email gets the same answer and no link');
+const verifyToken = signed.demoLink.split('/').pop();
+const owner = await api.auth.verifyEmail(verifyToken);
+ok(owner.user.role === 'OWNER' && owner.business.name === 'Glow Studio' && owner.business.plan === 'FREE', 'confirmation link signs the new owner in');
+ok((await code(api.auth.verifyEmail(verifyToken))) === 'INVALID_LINK', 'confirmation link works once');
+
+const desk = await api.team.invite({ email: 'desk@glow.pk', role: 'RECEPTIONIST', name: 'Zara' });
+ok(desk.demoLink?.startsWith('/invite/') && desk.role === 'RECEPTIONIST', 'owner invites a receptionist by email');
+ok((await code(api.team.invite({ email: 'hira@glow.pk', role: 'RECEPTIONIST' }))) === 'CONFLICT', 'cannot invite someone already on the team');
+const glowStaff = await api.staff.create({ name: 'Mehak', title: 'Stylist', phone: '0300 000 0000', email: 'mehak@glow.pk', serviceIds: [], workingHours: owner.business.workingHours });
+ok(glowStaff.login === 'NONE', 'new staff member starts without a login');
+const staffInvite = await api.team.invite({ email: 'mehak@glow.pk', role: 'STAFF', staffId: glowStaff.id });
+ok((await api.staff.list()).find((s) => s.id === glowStaff.id).login === 'INVITED', 'staff shows as invited');
+ok((await api.team.get()).invitations.length === 2, 'team lists open invitations');
+
+await api.auth.logout();
+const deskToken = desk.demoLink.split('/').pop();
+const preview = await api.invitations.preview(deskToken);
+ok(preview.businessName === 'Glow Studio' && preview.role === 'RECEPTIONIST' && !preview.hasAccount, 'invitation preview shows salon and role');
+const deskSession = await api.invitations.accept(deskToken, { name: 'Zara Ali', password: 'desk-pass-1' });
+ok(deskSession.user.role === 'RECEPTIONIST' && deskSession.business.name === 'Glow Studio', 'accepting signs the receptionist in');
+ok((await code(api.invitations.preview(deskToken))) === 'INVALID_LINK', 'invitation link works once');
+await api.auth.logout();
+const staffSession = await api.invitations.accept(staffInvite.demoLink.split('/').pop(), { password: 'staff-pass-1' });
+ok(staffSession.user.role === 'STAFF' && staffSession.user.staffId === glowStaff.id, 'staff invitation links the staff profile');
+
+await api.auth.logout();
+await api.auth.login('hira@glow.pk', 'glow-pass-1');
+const zara = (await api.team.get()).members.find((m) => m.email === 'desk@glow.pk');
+await api.team.setMemberActive(zara.id, false);
+await api.auth.logout();
+ok((await code(api.auth.login('desk@glow.pk', 'desk-pass-1'))) === 'FORBIDDEN', 'removed member cannot sign in');
+
 console.log(`\n${pass} passed, ${fail} failed`);
 await server.close();
 process.exit(fail ? 1 : 0);

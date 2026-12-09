@@ -6,8 +6,10 @@ import type {
   Business,
   CancellationRequest,
   Customer,
+  Invitation,
   Payment,
   Role,
+  Session,
   Slot,
   StaffMember,
   Subscription,
@@ -42,6 +44,22 @@ const passwords = new Map<string, string>();
 const subscriptions = new Map<string, Subscription>();
 const checkoutSessions = new Map<string, { businessId: string; paid: boolean }>();
 const payments = new Map<string, Payment[]>();
+
+// Sign-up and team (demo): emails aren't sent; their links are returned as `demoLink`.
+const unverifiedUsers = new Set<string>();
+const verifyTokens = new Map<string, string>(); // token -> user id
+const removedUsers = new Set<string>();
+interface DemoInvite extends Invitation {
+  businessId: string;
+  token: string;
+  invitedBy: string;
+  accepted: boolean;
+  revoked: boolean;
+}
+const invites: DemoInvite[] = [];
+const demoToken = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 12)}`;
+const DAY_MS = 86_400_000;
+const liveInvite = (i: DemoInvite) => !i.accepted && !i.revoked;
 
 const PRO_AMOUNT = 4999;
 const PRO_PRICE_LABEL = 'Rs 4,999 / month';
@@ -110,7 +128,7 @@ function readSessionUserId(): string | null {
 function ctx(...roles: Role[]): { user: User; business: Business } {
   const id = readSessionUserId();
   const user = data().users.find((u) => u.id === id);
-  if (!user) fail(401, 'UNAUTHENTICATED', 'Please sign in again.');
+  if (!user || removedUsers.has(user.id)) fail(401, 'UNAUTHENTICATED', 'Please sign in again.');
   if (roles.length && !roles.includes(user.role)) fail(403, 'FORBIDDEN', 'You do not have access to this.');
   const business = data().businesses.find((b) => b.id === user.businessId)!;
   return { user, business };
@@ -173,7 +191,24 @@ function staffOut(s: StaffRecord, tz: string): StaffMember {
     workingHours: s.workingHours,
     upcomingCount: own.filter((a) => new Date(a.start) > new Date() && a.status !== 'NO_SHOW').length,
     monthCount: own.filter((a) => dateKey(a.start, tz) >= monthStart && dateKey(a.start, tz) <= today).length,
+    login: data().users.some((u) => u.staffId === s.id && !removedUsers.has(u.id))
+      ? 'ACTIVE'
+      : invites.some((i) => i.staffId === s.id && liveInvite(i) && new Date(i.expiresAt) > new Date())
+        ? 'INVITED'
+        : 'NONE',
   };
+}
+
+function inviteOut(i: DemoInvite): Invitation {
+  return {
+    id: i.id, email: i.email, name: i.name, role: i.role, staffId: i.staffId, expiresAt: i.expiresAt,
+    expired: new Date(i.expiresAt) <= new Date(), sentAt: i.sentAt, createdAt: i.createdAt, demoLink: `/invite/${i.token}`,
+  };
+}
+
+function sessionFor(user: User): Session {
+  sessionStorage.setItem(SESSION_KEY, user.id);
+  return { user, business: data().businesses.find((b) => b.id === user.businessId)! };
 }
 
 function customerOut(c: CustomerRecord, viewer: User): Customer {
@@ -386,8 +421,59 @@ export const mockApi: VoxDeskApi = {
       await delay(null);
       const user = data().users.find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
       if (!user || password !== (passwords.get(user.id) ?? DEMO_PASSWORD)) fail(401, 'UNAUTHENTICATED', 'Email or password is incorrect.');
-      sessionStorage.setItem(SESSION_KEY, user.id);
-      return delay({ user, business: data().businesses.find((b) => b.id === user.businessId)! }, 0);
+      if (unverifiedUsers.has(user.id)) fail(403, 'EMAIL_NOT_VERIFIED', 'Confirm your email first. We sent you a link when you signed up.');
+      if (removedUsers.has(user.id)) fail(403, 'FORBIDDEN', 'Your account is not linked to an active business.');
+      return delay(sessionFor(user), 0);
+    },
+    async signUp(input) {
+      await delay(null, 400);
+      const email = input.email.trim().toLowerCase();
+      const fields: Record<string, string> = {};
+      if (!input.businessName.trim()) fields.businessName = 'This field is required.';
+      if (!input.name.trim()) fields.name = 'This field is required.';
+      if (!/^\S+@\S+\.\S+$/.test(email)) fields.email = 'Enter a valid email address.';
+      if (input.password.length < 8) fields.password = 'Use at least 8 characters.';
+      if (Object.keys(fields).length) fail(422, 'VALIDATION', 'Please fix the highlighted fields.', fields);
+      const message = "Check your email. If the address can be used, we've sent a link to continue.";
+      const existing = data().users.find((u) => u.email.toLowerCase() === email);
+      if (existing) {
+        // Same answer as a new sign-up; a fresh link only if it was never confirmed.
+        if (!unverifiedUsers.has(existing.id)) return { message };
+        const token = demoToken();
+        verifyTokens.set(token, existing.id);
+        return { message, demoLink: `/verify-email/${token}` };
+      }
+      const template = data().businesses[0]!; // demo defaults (hours, formats); everything salon-specific is replaced
+      const business: Business = {
+        ...structuredClone(template), id: nextId('biz'), name: input.businessName.trim(), phone: input.phone ?? '', email, address: '',
+        plan: 'FREE', receptionistActive: false,
+      };
+      data().businesses.push(business);
+      const user: User = { id: nextId('u'), businessId: business.id, name: input.name.trim(), email, phone: input.phone ?? '', role: 'OWNER' };
+      data().users.push(user);
+      passwords.set(user.id, input.password);
+      unverifiedUsers.add(user.id);
+      const token = demoToken();
+      verifyTokens.set(token, user.id);
+      return { message, demoLink: `/verify-email/${token}` };
+    },
+    async resendVerification(email) {
+      await delay(null, 300);
+      const message = "Check your email. If the address can be used, we've sent a link to continue.";
+      const user = data().users.find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
+      if (!user || !unverifiedUsers.has(user.id)) return { message };
+      for (const [t, id] of verifyTokens) if (id === user.id) verifyTokens.delete(t);
+      const token = demoToken();
+      verifyTokens.set(token, user.id);
+      return { message, demoLink: `/verify-email/${token}` };
+    },
+    async verifyEmail(token) {
+      await delay(null, 300);
+      const user = data().users.find((u) => u.id === verifyTokens.get(token));
+      if (!user) fail(400, 'INVALID_LINK', 'This link is invalid or has expired.');
+      verifyTokens.delete(token);
+      unverifiedUsers.delete(user.id);
+      return sessionFor(user);
     },
     async logout() {
       sessionStorage.removeItem(SESSION_KEY);
@@ -399,6 +485,95 @@ export const mockApi: VoxDeskApi = {
       if (next.length < 8) fail(422, 'VALIDATION', 'Use at least 8 characters.', { next: 'Use at least 8 characters.' });
       passwords.set(user.id, next);
       return delay(undefined, 500);
+    },
+  },
+
+  team: {
+    async get() {
+      const { user, business } = ctx('OWNER');
+      const roleOrder = { OWNER: 0, RECEPTIONIST: 1, STAFF: 2 };
+      const members = data()
+        .users.filter((u) => u.businessId === business.id)
+        .map((u) => ({
+          id: `m-${u.id}`, userId: u.id, name: u.name, email: u.email, role: u.role, staffId: u.staffId,
+          active: !removedUsers.has(u.id), isYou: u.id === user.id,
+        }))
+        .sort((a, b) => Number(b.active) - Number(a.active) || roleOrder[a.role] - roleOrder[b.role] || a.name.localeCompare(b.name));
+      const open = invites.filter((i) => i.businessId === business.id && liveInvite(i)).map(inviteOut);
+      return delay({ members, invitations: open.reverse() });
+    },
+    async invite(input) {
+      const { user, business } = ctx('OWNER');
+      const email = input.email.trim().toLowerCase();
+      if (!/^\S+@\S+\.\S+$/.test(email)) fail(422, 'VALIDATION', 'Please fix the highlighted fields.', { email: 'Enter a valid email address.' });
+      let name = input.name;
+      if (input.role === 'STAFF') {
+        if (!input.staffId) fail(422, 'VALIDATION', 'Choose which staff member this login is for.', { staffId: 'Required for staff.' });
+        const staff = findIn(data().staff, input.staffId, business.id, 'Staff member');
+        if (!staff.active) fail(409, 'CONFLICT', 'This staff member is inactive. Activate them first.');
+        if (data().users.some((u) => u.staffId === staff.id)) fail(409, 'CONFLICT', 'This staff member already has a login.');
+        name ??= staff.name;
+      }
+      const member = data().users.find((u) => u.businessId === business.id && u.email.toLowerCase() === email);
+      if (member) fail(409, 'CONFLICT', removedUsers.has(member.id) ? 'This person was removed from your team. Restore their access instead.' : 'This person is already on your team.');
+      for (const i of invites) if (i.businessId === business.id && liveInvite(i) && (i.email === email || (input.staffId && i.staffId === input.staffId))) i.revoked = true;
+      const now = new Date().toISOString();
+      const inv: DemoInvite = {
+        id: nextId('inv'), businessId: business.id, token: demoToken(), invitedBy: user.name, email, name, role: input.role,
+        staffId: input.role === 'STAFF' ? input.staffId : undefined, expiresAt: new Date(Date.now() + 7 * DAY_MS).toISOString(),
+        expired: false, sentAt: now, createdAt: now, accepted: false, revoked: false,
+      };
+      invites.push(inv);
+      return delay(inviteOut(inv), 400);
+    },
+    async resendInvitation(id) {
+      const { business } = ctx('OWNER');
+      const inv = invites.find((i) => i.id === id && i.businessId === business.id && liveInvite(i));
+      if (!inv) fail(404, 'NOT_FOUND', 'Invitation not found.');
+      Object.assign(inv, { token: demoToken(), sentAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 7 * DAY_MS).toISOString() });
+      return delay(inviteOut(inv), 300);
+    },
+    async revokeInvitation(id) {
+      const { business } = ctx('OWNER');
+      const inv = invites.find((i) => i.id === id && i.businessId === business.id && liveInvite(i));
+      if (!inv) fail(404, 'NOT_FOUND', 'Invitation not found.');
+      inv.revoked = true;
+      return delay(undefined, 200);
+    },
+    async setMemberActive(membershipId, active) {
+      const { user, business } = ctx('OWNER');
+      const target = data().users.find((u) => `m-${u.id}` === membershipId && u.businessId === business.id);
+      if (!target) fail(404, 'NOT_FOUND', 'Team member not found.');
+      if (target.id === user.id) fail(409, 'CONFLICT', "You can't change your own access.");
+      if (active) removedUsers.delete(target.id);
+      else removedUsers.add(target.id);
+      return delay(undefined, 300);
+    },
+  },
+
+  invitations: {
+    async preview(token) {
+      const inv = invites.find((i) => i.token === token && liveInvite(i) && new Date(i.expiresAt) > new Date());
+      if (!inv) fail(404, 'INVALID_LINK', 'This invitation link is invalid, has expired or was already used.');
+      const business = data().businesses.find((b) => b.id === inv.businessId)!;
+      const hasAccount = data().users.some((u) => u.email.toLowerCase() === inv.email);
+      return delay({ businessName: business.name, role: inv.role, email: inv.email, name: inv.name, invitedBy: inv.invitedBy, hasAccount });
+    },
+    async accept(token, input) {
+      const inv = invites.find((i) => i.token === token && liveInvite(i) && new Date(i.expiresAt) > new Date());
+      if (!inv) fail(404, 'INVALID_LINK', 'This invitation link is invalid, has expired or was already used.');
+      if (data().users.some((u) => u.email.toLowerCase() === inv.email))
+        fail(409, 'CONFLICT', 'In the demo, each email can belong to one salon. Invite a new email address.');
+      const name = (input.name ?? inv.name ?? '').trim();
+      const fields: Record<string, string> = {};
+      if (!name) fields.name = 'Enter your name.';
+      if (input.password.length < 8) fields.password = 'Use at least 8 characters.';
+      if (Object.keys(fields).length) fail(422, 'VALIDATION', 'Please fix the highlighted fields.', fields);
+      const user: User = { id: nextId('u'), businessId: inv.businessId, name, email: inv.email, phone: '', role: inv.role, staffId: inv.staffId };
+      data().users.push(user);
+      passwords.set(user.id, input.password);
+      inv.accepted = true;
+      return delay(sessionFor(user), 400);
     },
   },
 

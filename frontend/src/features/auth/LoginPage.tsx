@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router';
-import { USING_MOCKS, errorMessage } from '../../api';
+import { USING_MOCKS, errorMessage, isApiError } from '../../api';
+import { CheckInbox } from './SignUpPage';
 import { useAuth } from './AuthProvider';
 import { homePath } from '../../config/navigation';
 import { Wordmark } from '../../components/ui/Logo';
@@ -16,8 +17,10 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState<string | null>(null);
 
   if (status === 'authenticated' && session) return <Navigate to={homePath(session.user.role)} replace />;
+  if (unconfirmed) return <CheckInbox email={unconfirmed} />;
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -32,7 +35,9 @@ export function LoginPage() {
       const s = await login(email, password);
       navigate(homePath(s.user.role), { replace: true });
     } catch (err) {
-      setError(errorMessage(err));
+      // Right password, but the sign-up link hasn't been used yet: offer a new one.
+      if (isApiError(err, 'EMAIL_NOT_VERIFIED')) setUnconfirmed(email.trim());
+      else setError(errorMessage(err));
     } finally {
       setPending(false);
     }
@@ -52,7 +57,7 @@ export function LoginPage() {
         <form onSubmit={submit} noValidate className="flex flex-col gap-5 rounded-lg border border-line bg-raised p-6">
           <div>
             <h1 className="type-heading-md">Sign in</h1>
-            <p className="mt-1 text-ink-muted">Use the account your salon gave you.</p>
+            <p className="mt-1 text-ink-muted">Owners, receptionists and staff all sign in here.</p>
           </div>
           {error && <Banner tone="danger">{error}</Banner>}
           <TextField label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
@@ -68,6 +73,11 @@ export function LoginPage() {
             Sign in
           </Button>
         </form>
+        <p className="text-center type-body-sm text-ink-muted">
+          New salon? <Link to="/signup">Create your account</Link>
+          <br />
+          Joining a salon? Use the invitation link in your email.
+        </p>
 
         {USING_MOCKS && (
           <section aria-labelledby="demo-title" className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-6">

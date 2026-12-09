@@ -9,6 +9,8 @@ interface AuthContextValue {
   status: Status;
   session: Session | null;
   login: (email: string, password: string) => Promise<Session>;
+  /** Use a session the server just opened (email confirmation link, accepted invitation). */
+  adoptSession: (session: Session) => void;
   logout: () => Promise<void>;
   retry: () => void;
   refresh: () => Promise<void>;
@@ -44,6 +46,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return s;
   }, []);
 
+  const adoptSession = useCallback((s: Session) => {
+    setSession(s);
+    setStatus('authenticated');
+  }, []);
+
   const logout = useCallback(async () => {
     await api.auth.logout();
     setSession(null);
@@ -66,8 +73,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ status, session, login, logout, retry, refresh, updateBusiness }),
-    [status, session, login, logout, retry, refresh, updateBusiness],
+    () => ({ status, session, login, adoptSession, logout, retry, refresh, updateBusiness }),
+    [status, session, login, adoptSession, logout, retry, refresh, updateBusiness],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

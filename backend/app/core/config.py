@@ -48,6 +48,13 @@ class Settings:
     safepay_secret_key: str
     safepay_webhook_secret: str
     safepay_plan_id: str
+    # Email. "console" prints messages (with their links) to the server log; "smtp" sends them.
+    mail_backend: str
+    smtp_host: str
+    smtp_port: int
+    smtp_user: str
+    smtp_password: str
+    mail_from: str
 
     @property
     def is_development(self) -> bool:
@@ -84,4 +91,10 @@ def get_settings() -> Settings:
         safepay_secret_key=os.environ.get("SAFEPAY_SECRET_KEY", ""),
         safepay_webhook_secret=os.environ.get("SAFEPAY_WEBHOOK_SECRET", ""),
         safepay_plan_id=os.environ.get("SAFEPAY_PLAN_ID", ""),
+        mail_backend=os.environ.get("MAIL_BACKEND", "console").strip().lower(),
+        smtp_host=os.environ.get("SMTP_HOST", "smtp-relay.brevo.com").strip(),
+        smtp_port=int(os.environ.get("SMTP_PORT", "587")),
+        smtp_user=os.environ.get("SMTP_USER", "").strip(),
+        smtp_password=os.environ.get("SMTP_PASSWORD", ""),
+        mail_from=os.environ.get("MAIL_FROM", "VoxDesk AI <no-reply@example.com>").strip(),
     )

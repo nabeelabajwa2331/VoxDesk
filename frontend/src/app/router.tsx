@@ -27,6 +27,9 @@ const MySchedulePage = page(() => import('../features/staff-portal/MySchedulePag
 const MyProfilePage = page(() => import('../features/staff-portal/MyProfilePage'), 'MyProfilePage');
 const IntroPage = page(() => import('../features/intro/IntroPage'), 'IntroPage');
 const DemoStripePage = page(() => import('../features/billing/DemoStripePage'), 'DemoStripePage');
+const SignUpPage = page(() => import('../features/auth/SignUpPage'), 'SignUpPage');
+const VerifyEmailPage = page(() => import('../features/auth/VerifyEmailPage'), 'VerifyEmailPage');
+const AcceptInvitePage = page(() => import('../features/auth/AcceptInvitePage'), 'AcceptInvitePage');
 
 const AppointmentsModule = () => import('../features/appointments/AppointmentsPage');
 const ManageAppointments = lazy(async () => {
@@ -60,6 +63,9 @@ function roleSection(path: string, role: Role, children: RouteObject[]): RouteOb
 export const router = createBrowserRouter([
   { index: true, element: <IntroGate><IntroPage /></IntroGate> },
   { path: '/login', element: <LoginPage /> },
+  { path: '/signup', element: <SignUpPage /> },
+  { path: '/verify-email/:token', element: <VerifyEmailPage /> },
+  { path: '/invite/:token', element: <AcceptInvitePage /> },
   ...(USING_MOCKS ? [{ path: '/demo-stripe', element: <DemoStripePage /> }] : []),
   {
     element: (

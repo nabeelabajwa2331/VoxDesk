@@ -1,13 +1,17 @@
 import ipaddress
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_auth, session_token
+from app.api.errors import validation
+from app.core import mailer, ratelimit
 from app.core.config import get_settings
 from app.db import get_db
 from app.schemas.session import ChangePasswordIn, LoginIn, SessionOut, UserOut
+from app.schemas.team import EmailIn, MessageOut, SignupIn, TokenIn
 from app.services import auth as auth_service
+from app.services import onboarding
 from app.services.auth import AuthContext
 from app.services.business import business_out
 
@@ -61,12 +65,60 @@ def get_session(ctx: AuthContext = Depends(get_auth), db: Session = Depends(get_
 
 @router.post("/login", response_model=SessionOut)
 def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)) -> SessionOut:
+    ip = _client_ip(request) or "unknown"
+    ratelimit.check(f"login:ip:{ip}", f"login:email:{body.email.strip().lower()}", limit=10, window_seconds=15 * 60)
     old = session_token(request)
     if old:
         auth_service.logout(db, old)  # don't leave the previous session alive
     ctx, token = auth_service.login(db, body.email, body.password, _client_ip(request), request.headers.get("user-agent"))
     _set_cookie(response, token)
     return session_out(db, ctx)
+
+
+CHECK_EMAIL = "Check your email. If the address can be used, we've sent a link to continue."
+
+
+def _start_session(request: Request, response: Response, db: Session, ctx: AuthContext, token: str) -> SessionOut:
+    old = session_token(request)
+    if old:
+        auth_service.logout(db, old)
+    _set_cookie(response, token)
+    return session_out(db, ctx)
+
+
+@router.post("/signup", response_model=MessageOut, status_code=202)
+def signup(body: SignupIn, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)) -> MessageOut:
+    """Create a salon and its owner. The same answer whether or not the email is already
+    registered; the email itself says which (confirm link, or "you already have an account")."""
+    ip = _client_ip(request) or "unknown"
+    ratelimit.check(f"signup:ip:{ip}", limit=5, window_seconds=3600)
+    ratelimit.check(f"signup:email:{body.email.strip().lower()}", limit=3, window_seconds=3600)
+    try:
+        mail = onboarding.signup(
+            db, business_name=body.business_name, owner_name=body.name, email=body.email, password=body.password, phone=body.phone
+        )
+    except onboarding.OnboardingError as exc:
+        raise validation("Please fix the highlighted fields.", {exc.field or "email": str(exc)}) from None
+    background.add_task(mailer.send, mail)
+    return MessageOut(message=CHECK_EMAIL)
+
+
+@router.post("/resend-verification", response_model=MessageOut, status_code=202)
+def resend_verification(body: EmailIn, request: Request, background: BackgroundTasks, db: Session = Depends(get_db)) -> MessageOut:
+    ip = _client_ip(request) or "unknown"
+    ratelimit.check(f"resend:ip:{ip}", limit=10, window_seconds=3600)
+    ratelimit.check(f"resend:email:{body.email.strip().lower()}", limit=3, window_seconds=3600)
+    mail = onboarding.resend_verification(db, body.email)
+    if mail is not None:
+        background.add_task(mailer.send, mail)
+    return MessageOut(message=CHECK_EMAIL)
+
+
+@router.post("/verify-email", response_model=SessionOut)
+def verify_email(body: TokenIn, request: Request, response: Response, db: Session = Depends(get_db)) -> SessionOut:
+    ratelimit.check(f"verify:ip:{_client_ip(request) or 'unknown'}", limit=20, window_seconds=3600)
+    ctx, token = onboarding.verify_email(db, body.token, _client_ip(request), request.headers.get("user-agent"))
+    return _start_session(request, response, db, ctx, token)
 
 
 @router.post("/logout", status_code=204)

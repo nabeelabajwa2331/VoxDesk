@@ -11,6 +11,7 @@ const STATUS_CODES: Record<number, ApiErrorCode> = {
   404: 'NOT_FOUND',
   409: 'CONFLICT',
   422: 'VALIDATION',
+  429: 'RATE_LIMITED',
 };
 
 interface RequestOptions {
@@ -76,6 +77,20 @@ export const httpApi: VoxDeskApi = {
     login: (email, password) => post('/auth/login', { email, password }),
     logout: () => post('/auth/logout'),
     changePassword: (current, next) => post('/auth/password', { current_password: current, new_password: next }),
+    signUp: (input) => post('/auth/signup', input),
+    resendVerification: (email) => post('/auth/resend-verification', { email }),
+    verifyEmail: (token) => post('/auth/verify-email', { token }),
+  },
+  team: {
+    get: () => get('/team'),
+    invite: (input) => post('/team/invitations', input),
+    resendInvitation: (id) => post(`/team/invitations/${id}/resend`),
+    revokeInvitation: (id) => post(`/team/invitations/${id}/revoke`),
+    setMemberActive: (id, active) => post(`/team/members/${id}/${active ? 'activate' : 'deactivate'}`),
+  },
+  invitations: {
+    preview: (token) => get(`/invitations/${encodeURIComponent(token)}`),
+    accept: (token, input) => post(`/invitations/${encodeURIComponent(token)}/accept`, input),
   },
   business: {
     update: (body) => patch('/business', body),

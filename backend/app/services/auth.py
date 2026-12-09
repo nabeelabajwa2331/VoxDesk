@@ -85,16 +85,25 @@ def login(db: Session, email: str, password: str, ip: str | None, user_agent: st
         raise unauthenticated(BAD_LOGIN)
     if not verify_password(user.password_hash, password):
         raise unauthenticated(BAD_LOGIN)
+    # Only after the password matched, so this can't be used to probe which emails exist.
+    if user.email_verified_at is None:
+        raise ApiError(403, "EMAIL_NOT_VERIFIED", "Confirm your email first. We sent you a link when you signed up.")
 
     membership = _usable_membership(db, user)
     if membership is None:
         raise ApiError(403, "FORBIDDEN", "Your account is not linked to an active business.")
 
-    now = _now()
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(password)
-    user.last_login_at = now
+    return open_session(db, user, membership, ip, user_agent)
 
+
+def open_session(
+    db: Session, user: User, membership: BusinessMembership, ip: str | None, user_agent: str | None
+) -> tuple[AuthContext, str]:
+    """Start a cookie session for this membership and commit. Returns the context and the raw token."""
+    now = _now()
+    user.last_login_at = now
     token = new_session_token()
     session = UserSession(
         membership_id=membership.id,
@@ -107,6 +116,15 @@ def login(db: Session, email: str, password: str, ip: str | None, user_agent: st
     db.add(session)
     db.commit()
     return AuthContext(user=user, membership=membership, business=membership.business, session=session), token
+
+
+def revoke_membership_sessions(db: Session, membership_id: uuid.UUID) -> None:
+    """End every live session of one membership (access removed). Caller commits."""
+    db.execute(
+        update(UserSession)
+        .where(UserSession.membership_id == membership_id, UserSession.revoked_at.is_(None))
+        .values(revoked_at=_now())
+    )
 
 
 def resolve_session(db: Session, token: str) -> AuthContext | None:

@@ -12,6 +12,7 @@ import { Banner } from '../../components/ui/States';
 import { useToast } from '../../components/ui/Toast';
 import { WorkingHoursEditor, validateHours } from '../staff-management/WorkingHoursEditor';
 import { BillingCard } from '../billing/BillingCard';
+import { TeamCard } from '../team/TeamCard';
 
 const TIME_ZONES = ['Asia/Karachi', 'Asia/Dubai', 'Asia/Riyadh', 'Europe/London', 'America/New_York', 'UTC'];
 const CURRENCIES = ['PKR', 'AED', 'SAR', 'GBP', 'USD'];
@@ -26,7 +27,7 @@ type Section = 'profile' | 'hours' | 'locale' | 'policy' | 'notifications';
 export function SettingsPage() {
   return (
     <Page>
-      <PageHeader title="Settings" description="Business details, hours, regional formats and your account." />
+      <PageHeader title="Settings" description="Business details, hours, regional formats, your team and your account." />
       <div className="grid gap-6 xl:grid-cols-2">
         <BusinessSection section="profile" title="Business profile" />
         <BusinessSection section="locale" title="Time zone and formats" />
@@ -34,6 +35,7 @@ export function SettingsPage() {
         <BusinessSection section="policy" title="Cancellation policy" />
         <BusinessSection section="notifications" title="Notifications" />
         <AccountSection />
+        <TeamCard />
         <BillingCard />
       </div>
     </Page>

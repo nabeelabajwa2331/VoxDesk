@@ -35,6 +35,9 @@ class User(UUIDPk, Timestamps, Base):
     phone: Mapped[str | None] = mapped_column(String(32))
     is_active: Mapped[bool] = mapped_column(server_default=text("true"))
     last_login_at: Mapped[datetime | None]
+    # Set when the person proved they own the address (sign-up confirmation link, or an
+    # accepted email invitation). Owners who signed up can't sign in until it's set.
+    email_verified_at: Mapped[datetime | None]
 
     memberships: Mapped[list["BusinessMembership"]] = relationship(back_populates="user")
 
@@ -84,16 +87,21 @@ class UserSession(UUIDPk, CreatedAt, Base):
 
 
 class StaffInvitation(UUIDPk, CreatedAt, Base):
-    """Owner adds staff -> email invite -> staff sets own password and a membership is created."""
+    """Owner invites a receptionist or a staff member by email -> they open the link, set
+    their own password (or confirm an existing account) and a membership is created.
+    A STAFF invitation is tied to that business's staff row; a RECEPTIONIST one is not."""
 
     __tablename__ = "staff_invitations"
 
-    business_id: Mapped[uuid.UUID]
-    staff_id: Mapped[uuid.UUID]
+    business_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"))
+    role: Mapped[UserRole] = mapped_column(enums.user_role, server_default=UserRole.STAFF.value)
+    staff_id: Mapped[uuid.UUID | None]
     email: Mapped[str] = mapped_column(CITEXT)
+    name: Mapped[str | None] = mapped_column(String(120))
     token_hash: Mapped[str] = mapped_column(CHAR(64), unique=True)
     invited_by_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
     expires_at: Mapped[datetime]
+    last_sent_at: Mapped[datetime | None]
     accepted_at: Mapped[datetime | None]
     revoked_at: Mapped[datetime | None]
 
@@ -101,6 +109,8 @@ class StaffInvitation(UUIDPk, CreatedAt, Base):
         ForeignKeyConstraint(["staff_id", "business_id"], ["staff.id", "staff.business_id"], ondelete="CASCADE"),
         CheckConstraint("accepted_at IS NULL OR revoked_at IS NULL", name="not_accepted_and_revoked"),
         CheckConstraint("expires_at > created_at", name="expires_after_created"),
+        CheckConstraint("role IN ('STAFF', 'RECEPTIONIST')", name="invitable_role"),
+        CheckConstraint("(role = 'STAFF') = (staff_id IS NOT NULL)", name="staff_link_matches_role"),
         # One live invitation per staff member; resending revokes the previous one.
         Index(
             "uq_staff_invitations_live_staff_id",
@@ -108,6 +118,34 @@ class StaffInvitation(UUIDPk, CreatedAt, Base):
             unique=True,
             postgresql_where=text("accepted_at IS NULL AND revoked_at IS NULL"),
         ),
+        # One live invitation per person per business.
+        Index(
+            "uq_staff_invitations_live_business_id_email",
+            "business_id",
+            "email",
+            unique=True,
+            postgresql_where=text("accepted_at IS NULL AND revoked_at IS NULL"),
+        ),
+    )
+
+
+EMAIL_TOKEN_PURPOSES = ("VERIFY_EMAIL", "RESET_PASSWORD")
+
+
+class EmailToken(UUIDPk, CreatedAt, Base):
+    """Single-use link sent by email (confirm address; later password reset). Only the
+    SHA-256 of the token is stored."""
+
+    __tablename__ = "email_tokens"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    purpose: Mapped[str] = mapped_column(String(20))
+    token_hash: Mapped[str] = mapped_column(CHAR(64), unique=True)
+    expires_at: Mapped[datetime]
+    used_at: Mapped[datetime | None]
+
+    __table_args__ = (
+        CheckConstraint(f"purpose IN ({', '.join(repr(p) for p in EMAIL_TOKEN_PURPOSES)})", name="purpose_known"),
     )
 
 

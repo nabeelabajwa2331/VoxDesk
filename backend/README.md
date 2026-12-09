@@ -50,15 +50,19 @@ App code gets a session with `get_db()` (a FastAPI dependency) or `new_session()
 
 ## Sign-in and tenancy
 
-There is no public sign-up. Accounts are created from the command line.
+**Owners sign up on the website** (`/signup`): `POST /api/auth/signup` creates the salon (Free plan, Asia/Karachi, PKR, Mon–Sat 10:00–20:00) and its owner, then emails a confirmation link (`/verify-email/<token>`, 24 hours, single use). The owner can't sign in until it's used (`403 EMAIL_NOT_VERIFIED`; `POST /api/auth/resend-verification` sends a new one). Sign-up and resend always give the same answer, so they can't reveal which emails are registered; a registered address gets a "you already have an account" email instead.
 
-**A new business and its first owner** (you are prompted for the password twice, without echo):
+**Owners invite their team by email** (Settings → Team for receptionists, Staff page for staff logins). `POST /api/team/invitations` emails a link (`/invite/<token>`, 7 days, single use) where the person sets their own password, or confirms with the password of the VoxDesk account they already have. Re-inviting or "Resend" replaces the old link; owners can cancel invitations and remove or restore a member's access (removal signs them out at once). All `/api/team` routes are owner-only and scoped to the owner's salon.
+
+**Email** goes through SMTP (Brevo by default; see `.env.example`). With `MAIL_BACKEND=console` (the default) nothing is sent: each email, links included, is printed to the API log, so the flows can be tried locally. Sign-in, sign-up, resend and invite acceptance are rate limited (in memory, per API process).
+
+**From the command line** (accounts you create here are already confirmed). A new business and its first owner (you are prompted for the password twice, without echo):
 
 ```powershell
 .venv\Scripts\python -m app.cli create-owner --business "Maison Studio" --name "Sara Malik" --email sara@example.com
 ```
 
-**A receptionist, staff member or co-owner in an existing business** (the business id is printed by `create-owner`; a STAFF login is tied to an existing staff row in that business):
+**Emergency only, a login without an email invitation** (the business id is printed by `create-owner`; a STAFF login is tied to an existing staff row in that business):
 
 ```powershell
 .venv\Scripts\python -m app.cli add-member --business-id <uuid> --role RECEPTIONIST --name "Ali Khan" --email ali@example.com

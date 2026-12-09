@@ -6,7 +6,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.db.enums import AppointmentStatus
-from app.models import Appointment, Service, Staff, StaffService, StaffWorkingHours
+from app.models import Appointment, BusinessMembership, Service, Staff, StaffInvitation, StaffService, StaffWorkingHours
 from app.schemas.catalog import StaffCreate, StaffOut, StaffPatch
 from app.services.auth import AuthContext
 from app.services.common import check_ids_owned, get_owned, local_day_bounds, local_today, now_utc
@@ -24,6 +24,7 @@ def staff_out_many(db: Session, ctx: AuthContext, staff: list[Staff]) -> list[St
         return []
     ids = [s.id for s in staff]
 
+    login = _login_states(db, ids)
     services: dict[uuid.UUID, list[uuid.UUID]] = {i: [] for i in ids}
     for staff_id, service_id in db.execute(select(StaffService.staff_id, StaffService.service_id).where(StaffService.staff_id.in_(ids))):
         services[staff_id].append(service_id)
@@ -61,9 +62,25 @@ def staff_out_many(db: Session, ctx: AuthContext, staff: list[Staff]) -> list[St
             working_hours=week_out(s.working_hours),
             upcoming_count=counts.get(s.id, (0, 0))[0],
             month_count=counts.get(s.id, (0, 0))[1],
+            login=login.get(s.id, "NONE"),
         )
         for s in staff
     ]
+
+
+def _login_states(db: Session, ids: list[uuid.UUID]) -> dict[uuid.UUID, str]:
+    """ACTIVE: has an active login; INVITED: an open invitation; otherwise NONE."""
+    states: dict[uuid.UUID, str] = {}
+    invited = select(StaffInvitation.staff_id).where(
+        StaffInvitation.staff_id.in_(ids), StaffInvitation.accepted_at.is_(None), StaffInvitation.revoked_at.is_(None),
+        StaffInvitation.expires_at > now_utc(),
+    )
+    for staff_id in db.scalars(invited):
+        states[staff_id] = "INVITED"
+    members = select(BusinessMembership.staff_id).where(BusinessMembership.staff_id.in_(ids), BusinessMembership.is_active.is_(True))
+    for staff_id in db.scalars(members):
+        states[staff_id] = "ACTIVE"
+    return states
 
 
 def staff_out(db: Session, ctx: AuthContext, staff: Staff) -> StaffOut:

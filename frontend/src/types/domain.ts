@@ -76,6 +76,68 @@ export interface StaffMember {
   workingHours: WeeklyHours;
   upcomingCount: number;
   monthCount: number;
+  /** Sign-in state: no login, an open email invitation, or an active login. */
+  login: StaffLogin;
+}
+
+export type StaffLogin = 'NONE' | 'INVITED' | 'ACTIVE';
+
+export interface SignUpInput {
+  businessName: string;
+  name: string;
+  email: string;
+  phone?: string;
+  password: string;
+}
+
+/** A person with a login in this business (one membership). */
+export interface TeamMember {
+  id: string;
+  userId: string;
+  name: string;
+  email: string;
+  role: Role;
+  staffId?: string;
+  active: boolean;
+  lastLoginAt?: string;
+  isYou: boolean;
+}
+
+export interface Invitation {
+  id: string;
+  email: string;
+  name?: string;
+  role: Role;
+  staffId?: string;
+  expiresAt: string;
+  expired: boolean;
+  sentAt: string;
+  createdAt: string;
+  /** Demo mode only: the link the invitation email would contain. */
+  demoLink?: string;
+}
+
+export interface Team {
+  members: TeamMember[];
+  invitations: Invitation[];
+}
+
+export interface InviteInput {
+  email: string;
+  role: 'RECEPTIONIST' | 'STAFF';
+  staffId?: string;
+  name?: string;
+}
+
+/** What the invited person sees before accepting. */
+export interface InvitationPreview {
+  businessName: string;
+  role: Role;
+  email: string;
+  name?: string;
+  invitedBy?: string;
+  /** The email already has a VoxDesk login: they confirm with that password. */
+  hasAccount: boolean;
 }
 
 export interface Service {

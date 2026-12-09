@@ -6,6 +6,9 @@ export type ApiErrorCode =
   | 'FORBIDDEN'
   | 'NOT_FOUND'
   | 'PLAN_REQUIRED'
+  | 'EMAIL_NOT_VERIFIED'
+  | 'INVALID_LINK'
+  | 'RATE_LIMITED'
   | 'NETWORK'
   | 'SERVER';
 

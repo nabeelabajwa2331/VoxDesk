@@ -14,6 +14,7 @@ STATUS_CODES = {
     405: "NOT_FOUND",
     409: "CONFLICT",
     422: "VALIDATION",
+    429: "RATE_LIMITED",
 }
 
 
