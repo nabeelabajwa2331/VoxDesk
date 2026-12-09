@@ -36,7 +36,8 @@ export function OwnerOverview() {
   const at = (k: string) => zonedToUtc(k, '00:00', tz).toISOString();
 
   const stats = useQuery(['analytics', 'appointments'], () => api.analytics.get(range), [range.from, range.to]);
-  const trend = useQuery(['analytics', 'appointments'], () => api.analytics.get({ from: addDays(today, -13), to: today }), [today]);
+  // Past week and the week ahead, so upcoming bookings show up as soon as they're made.
+  const trend = useQuery(['analytics', 'appointments'], () => api.analytics.get({ from: addDays(today, -7), to: addDays(today, 6) }), [today]);
   const todays = useQuery(['appointments'], () => api.appointments.list({ from: at(today), to: at(addDays(today, 1)), status: ['PENDING', 'CONFIRMED', 'COMPLETED', 'NO_SHOW'] }), [today]);
   const upcoming = useQuery(['appointments'], () => api.appointments.list({ from: at(addDays(today, 1)), to: at(addDays(today, 4)), status: ['PENDING', 'CONFIRMED'] }), [today]);
 
@@ -81,7 +82,7 @@ export function OwnerOverview() {
 
       <div className="flex flex-wrap gap-6">
         <Card className="min-w-0 flex-[2_1_560px]">
-          <CardHeader title="Appointment activity" description="Appointments per day, last 14 days" />
+          <CardHeader title="Appointment activity" description="Appointments per day, past 7 days and next 6 days" />
           <div className="px-6 pb-6">
             {trend.data ? (
               <BarChart
@@ -90,7 +91,7 @@ export function OwnerOverview() {
                   { key: 'cancelled', label: 'Cancelled', className: 'bg-peacock' },
                 ]}
                 data={dailyChartData(trend.data, today)}
-                summary={`Appointments per day for the last 14 days: ${trend.data.appointments} in total, ${trend.data.cancellations} cancelled.`}
+                summary={`Appointments per day for the past 7 days and the next 6 days: ${trend.data.appointments} in total, ${trend.data.cancellations} cancelled.`}
               />
             ) : trend.error ? (
               <ErrorState error={trend.error} onRetry={trend.reload} />
