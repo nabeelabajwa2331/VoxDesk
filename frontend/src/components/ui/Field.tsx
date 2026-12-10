@@ -105,6 +105,33 @@ export function Checkbox({ label, description, className, ...input }: { label: R
   );
 }
 
+/** Required checkbox (consent, age) with its own error message, linked for screen readers. */
+export function CheckField({ label, error, className, ...input }: { label: ReactNode; error?: string } & InputHTMLAttributes<HTMLInputElement>) {
+  const id = useId();
+  const errorId = `${id}-error`;
+  return (
+    <div className={cn('flex flex-col gap-1', className)}>
+      <label htmlFor={id} className="flex min-h-11 cursor-pointer items-start gap-3 py-2">
+        <input
+          id={id}
+          type="checkbox"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
+          className={cn('mt-0.5 size-5 shrink-0 rounded-sm accent-[var(--brand-magenta)]', error && 'outline-2 outline-offset-2 outline-danger-fg')}
+          {...input}
+        />
+        <span>{label}</span>
+      </label>
+      {error && (
+        <p id={errorId} className="flex items-start gap-1.5 pl-8 type-caption font-semibold text-danger-fg">
+          <CircleAlert size={14} strokeWidth={2} aria-hidden="true" className="mt-px shrink-0" />
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 interface SwitchProps {
   checked: boolean;
   onChange: (checked: boolean) => void;

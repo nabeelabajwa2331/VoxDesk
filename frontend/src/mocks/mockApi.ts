@@ -1170,6 +1170,23 @@ export const mockApi: VoxDeskApi = {
       });
     },
   },
+  // Demo mode sends nothing anywhere: these check the input and return a reference only.
+  public: {
+    async contact(input) {
+      await delay(null, 700);
+      requireText({ name: input.name, email: input.email, message: input.message });
+      if (!/^\S+@\S+\.\S+$/.test(input.email)) fail(422, 'VALIDATION', 'Please fix the highlighted fields.', { email: 'Enter a valid email address.' });
+      if (input.consent !== true || input.adult !== true) fail(422, 'VALIDATION', 'Consent is required.');
+      return { reference: `MSG-${Math.random().toString(36).slice(2, 8).toUpperCase()}` };
+    },
+    async dataRequest(input) {
+      await delay(null, 700);
+      requireText({ name: input.name, email: input.email });
+      if (!/^\S+@\S+\.\S+$/.test(input.email)) fail(422, 'VALIDATION', 'Please fix the highlighted fields.', { email: 'Enter a valid email address.' });
+      if (input.consent !== true) fail(422, 'VALIDATION', 'Consent is required.');
+      return { reference: `DR-${Math.random().toString(36).slice(2, 8).toUpperCase()}` };
+    },
+  },
 };
 
 /**

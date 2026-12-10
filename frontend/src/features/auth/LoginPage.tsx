@@ -10,6 +10,7 @@ import { Button } from '../../components/ui/Button';
 import { Banner } from '../../components/ui/States';
 import { DEMO_ACCOUNTS, DEMO_PASSWORD } from '../../mocks/seed';
 import { useDocumentTitle } from '../../lib/useDocumentTitle';
+import { SiteFooter } from '../../components/layout/SiteFooter';
 
 export function LoginPage() {
   const { status, session, expired, login } = useAuth();
@@ -114,6 +115,7 @@ export function LoginPage() {
             </ul>
           </section>
         )}
+        <SiteFooter compact />
       </div>
     </main>
   );

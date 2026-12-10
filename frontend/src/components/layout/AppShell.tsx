@@ -6,6 +6,7 @@ import { useDocumentTitle } from '../../lib/useDocumentTitle';
 import { prefersReducedMotion, useScroll } from '../../lib/useScroll';
 import { BackToTop } from '../ui/BackToTop';
 import { Loading } from '../ui/States';
+import { SiteFooter } from './SiteFooter';
 import { Sidebar } from './Sidebar';
 import { Topbar } from './Topbar';
 import { TabBar } from './TabBar';
@@ -32,6 +33,7 @@ export function AppShell() {
           <Suspense fallback={<Loading label="Loading page" rows={6} />}>
             <Outlet />
           </Suspense>
+          <SiteFooter compact className="mt-12" />
         </main>
       </div>
       <TabBar />

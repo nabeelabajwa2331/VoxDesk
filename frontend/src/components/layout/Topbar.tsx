@@ -7,7 +7,7 @@ import { useAuth, useFormat, useSession } from '../../features/auth/AuthProvider
 import { useTheme } from '../../lib/theme';
 import { useScroll } from '../../lib/useScroll';
 import { cn } from '../../lib/cn';
-import { Bell, ChevronDown, LogOut, Moon, Search, Sun } from '../icons';
+import { Bell, ChevronDown, LogOut, Mail, Moon, Search, Sun } from '../icons';
 import { IconButton } from '../ui/Button';
 import { Popover, MenuItem } from '../ui/Popover';
 import { Avatar } from '../ui/Avatar';
@@ -145,6 +145,15 @@ export function AccountMenu({ compact }: { compact?: boolean }) {
               Settings
             </MenuItem>
           )}
+          <MenuItem
+            icon={<Mail size={20} strokeWidth={1.75} aria-hidden="true" />}
+            onClick={() => {
+              close();
+              navigate('/contact');
+            }}
+          >
+            Help and contact
+          </MenuItem>
           <MenuItem
             icon={<LogOut size={20} strokeWidth={1.75} aria-hidden="true" />}
             onClick={async () => {
