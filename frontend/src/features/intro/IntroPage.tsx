@@ -5,7 +5,8 @@ import { cn } from '../../lib/cn';
 import { Wordmark } from '../../components/ui/Logo';
 import { AiPill, Badge } from '../../components/ui/Badge';
 import { buttonClass } from '../../components/ui/Button';
-import { ThemeToggle } from '../../components/layout/Topbar';
+import { SiteFooter } from '../../components/layout/SiteFooter';
+import { PublicHeaderActions } from '../legal/PublicLayout';
 import { Spinner } from '../../components/ui/States';
 import { BackToTop } from '../../components/ui/BackToTop';
 import { prefersReducedMotion, useScroll } from '../../lib/useScroll';
@@ -103,14 +104,11 @@ export function IntroPage() {
         Skip to content
       </a>
       <header className={cn('fixed inset-x-0 top-0 z-20 border-b border-line bg-surface/95 transition-shadow duration-200 print:static print:border-0', y > 4 && 'shadow-raised')}>
-        <div className="mx-auto flex min-h-16 max-w-6xl items-center gap-3 px-4 sm:px-10">
+        <div className="mx-auto flex min-h-16 max-w-6xl items-center gap-2 px-4 sm:gap-3 sm:px-10">
           <Link to="/" className="flex-1 no-underline" aria-label="VoxDesk AI home">
             <Wordmark size={32} />
           </Link>
-          <ThemeToggle />
-          <Link to="/login" className={buttonClass('outline', 'md', 'no-underline print:hidden')}>
-            Sign in
-          </Link>
+          <PublicHeaderActions />
         </div>
         <div aria-hidden="true" className="absolute inset-x-0 -bottom-px h-[3px] print:hidden">
           <div className="h-full origin-left bg-brand" style={{ transform: `scaleX(${progress})` }} />
@@ -149,7 +147,7 @@ export function IntroPage() {
                 <AiPill /> AI receptionist for salons
               </span>
               <h1 id="welcome-title" tabIndex={-1} data-reveal className="font-display focus:outline-none text-[34px] leading-[40px] font-bold text-balance min-[400px]:text-[40px] min-[400px]:leading-[44px] sm:text-[56px] sm:leading-[60px]" style={delay(120)}>
-                Your salon’s receptionist that never misses a call.
+                An AI receptionist that answers your salon’s calls, day and night.
               </h1>
               <p data-reveal className="max-w-xl type-body-lg text-ink-muted" style={delay(240)}>
                 VoxDesk AI answers calls in Urdu and English, books appointments from your live schedule, and keeps your owner, reception and staff dashboards in sync.
@@ -183,7 +181,7 @@ export function IntroPage() {
                 A customer calls. The AI picks up.
               </h2>
               <p data-reveal className="max-w-lg text-ink-muted" style={delay(200)}>
-                Day or night, the receptionist understands what the caller wants, checks the real schedule and only says “booked” once the system has confirmed it.
+                Day or night, the receptionist works out what the caller wants, checks the real schedule and only says “booked” once the system has confirmed it. If the caller asks for a person, it passes the call to your team.
               </p>
             </div>
             <CallDemo />
@@ -199,7 +197,7 @@ export function IntroPage() {
                 Booked only when it is really free.
               </h2>
               <p data-reveal className="max-w-lg text-ink-muted" style={delay(200)}>
-                Free times come straight from each stylist’s working hours, breaks and existing bookings. Two people can never be booked into the same slot, whether the booking comes from a call, reception or online.
+                Free times come straight from each stylist’s working hours, breaks and existing bookings. The database refuses two overlapping bookings for the same stylist, whether they come from a call, reception or online.
               </p>
             </div>
           </div>
@@ -231,7 +229,7 @@ export function IntroPage() {
             </h2>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {[
-                { icon: Phone, title: 'Answers every call', body: 'Around the clock, including while you are with a client.' },
+                { icon: Phone, title: 'Answers calls day and night', body: 'Including while you are with a client, and passes callers to your team when they ask.' },
                 { icon: MessageCircle, title: 'Urdu and English', body: 'Callers speak the way they are comfortable.' },
                 { icon: CalendarCheck, title: 'Live availability', body: 'Checks real free times before it books anything.' },
                 { icon: CalendarX, title: 'Cancellations, reviewed', body: 'Requests go to reception, who confirm or keep the booking.' },
@@ -270,6 +268,7 @@ export function IntroPage() {
           </div>
         </Section>
       </main>
+      <SiteFooter className="snap-end" />
     </div>
   );
 }

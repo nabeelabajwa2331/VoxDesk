@@ -153,4 +153,8 @@ export const httpApi: VoxDeskApi = {
     profile: () => get('/me/profile'),
     updateProfile: (body) => patch('/me/profile', body),
   },
+  public: {
+    contact: (body) => post('/public/contact', body),
+    dataRequest: (body) => post('/public/data-requests', body),
+  },
 };

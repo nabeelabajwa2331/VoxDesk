@@ -30,6 +30,16 @@ if (typeof window !== 'undefined' && window.matchMedia) {
   });
 }
 
+/** Forgets the saved choice and goes back to following the system setting. */
+export function resetTheme() {
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    /* nothing was stored */
+  }
+  apply(window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+}
+
 export function useTheme(): [Theme, () => void] {
   const theme = useSyncExternalStore(
     (l) => {

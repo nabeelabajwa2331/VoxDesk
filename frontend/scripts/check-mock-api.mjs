@@ -151,6 +151,17 @@ ok(cleared.email === undefined && cleared.notes === undefined, 'empty email and 
 const person2 = await api.customers.create({ name: 'Other', phone: '0300 5550002' });
 ok((await code(api.customers.update(person2.id, { phone: '0300-5550001' }))) === 'CONFLICT', 'cannot change a phone to another customer’s number');
 
+console.log('public forms');
+await api.auth.logout();
+const msg = { name: 'Ali', email: 'ali@example.com', topic: 'QUESTION', message: 'Hello, a question about plans.', adult: true, consent: true };
+ok((await api.public.contact(msg)).reference.startsWith('MSG-'), 'contact form works without a session');
+ok((await code(api.public.contact({ ...msg, consent: false }))) === 'VALIDATION', 'contact form refused without consent');
+ok((await code(api.public.contact({ ...msg, adult: false }))) === 'VALIDATION', 'contact form refused without the 18+ confirmation');
+ok((await code(api.public.contact({ ...msg, email: 'nope' }))) === 'VALIDATION', 'contact form checks the email');
+const dr = { kind: 'DELETE', role: 'SALON_CUSTOMER', name: 'Ali', email: 'ali@example.com', consent: true };
+ok((await api.public.dataRequest(dr)).reference.startsWith('DR-'), 'data request works without a session');
+ok((await code(api.public.dataRequest({ ...dr, consent: false }))) === 'VALIDATION', 'data request refused without consent');
+
 console.log('http client');
 globalThis.window = { location: { origin: 'http://localhost' } };
 const { httpApi } = await server.ssrLoadModule('/src/api/http.ts');
@@ -174,6 +185,9 @@ reply = () => new Response('', { status: 502 });
 ok(isUncertain(await failure(httpApi.appointments.list({}))), 'a server failure leaves the result uncertain');
 reply = () => new Response('{"code":"VALIDATION"}', { status: 422 });
 ok(!isUncertain(await failure(httpApi.appointments.list({}))), 'a rejected request is certain');
+reply = () => new Response('{"reference":"MSG-1"}');
+await httpApi.public.dataRequest({ kind: 'ACCESS', role: 'STAFF', name: 'A', email: 'a@b.co', consent: true });
+ok(sent.url.endsWith('/api/public/data-requests') && sent.method === 'POST' && !('phone' in JSON.parse(sent.body)), 'data request posts only the fields given');
 globalThis.fetch = realFetch;
 
 console.log(`\n${pass} passed, ${fail} failed`);

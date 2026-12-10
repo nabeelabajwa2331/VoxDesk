@@ -72,6 +72,37 @@ export interface ProfilePatch {
   notifications?: NotificationPreferences;
 }
 
+export type ContactTopic = 'QUESTION' | 'BILLING' | 'PRIVACY' | 'OTHER';
+
+/** Sent from the public contact page. Needs no session. */
+export interface ContactInput {
+  name: string;
+  email: string;
+  topic: ContactTopic;
+  message: string;
+  /** The sender confirmed they are 18 or older. */
+  adult: true;
+  /** The sender agreed to the Privacy Policy. The backend stores this with the time. */
+  consent: true;
+}
+
+export type DataRequestKind = 'DELETE' | 'ACCESS' | 'CORRECT';
+export type DataRequesterRole = 'SALON_CUSTOMER' | 'ACCOUNT_HOLDER' | 'STAFF' | 'GUARDIAN';
+
+/** Sent from the public data request page. Needs no session. */
+export interface DataRequestInput {
+  kind: DataRequestKind;
+  role: DataRequesterRole;
+  name: string;
+  email: string;
+  /** Optional. Salons find customers by phone, so it helps locate records made by phone. */
+  phone?: string;
+  /** Optional. Which salon holds the data, when the requester is a salon customer. */
+  salonName?: string;
+  details?: string;
+  consent: true;
+}
+
 /**
  * Everything the frontend asks of the backend. `httpApi` implements it against
  * the FastAPI service; `mockApi` implements it in memory for demos. The backend
@@ -151,5 +182,10 @@ export interface VoxDeskApi {
     schedule(from: string, to: string): Promise<StaffSchedule>;
     profile(): Promise<StaffProfile>;
     updateProfile(patch: ProfilePatch): Promise<StaffProfile>;
+  };
+  /** Public forms. No session needed; the backend rate-limits them. */
+  public: {
+    contact(input: ContactInput): Promise<{ reference: string }>;
+    dataRequest(input: DataRequestInput): Promise<{ reference: string }>;
   };
 }

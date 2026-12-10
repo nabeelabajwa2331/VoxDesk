@@ -49,6 +49,12 @@ src/
 
 The design reference these screens follow is in `../design/`.
 
+## Legal pages
+
+`/privacy`, `/terms`, `/refunds`, `/cookies`, `/contact` and `/data-request` are public. Company name, contact emails, response time, refund window and retention periods all come from `src/config/legal.ts`. Values in `[brackets]` are placeholders: they show highlighted, and each policy shows a "Draft" notice until `reviewed` is set to `true`. Fill them in, have a lawyer review the four policies, then set `reviewed: true` and update each `lastUpdated` date.
+
+The app sets no analytics or advertising cookies, so it shows no cookie banner. Adding any optional cookie or tracker means adding a consent banner (Accept, Reject, Customize) first and updating the Cookie Policy.
+
 ## Rules the UI follows
 
 - **The backend decides availability.** Free times always come from `GET /availability`. A booking shows as confirmed only after `POST /appointments` succeeds. Every booking and reschedule sends an `Idempotency-Key` header, and the confirm button is locked while a request is in flight.
@@ -89,6 +95,8 @@ The session is a cookie (`credentials: 'include'`). No call sends a business id:
 | `POST /billing/checkout-session` | owner | `{ plan, return_path }` returns `{ url }` of a Stripe Checkout Session |
 | `POST /billing/portal-session` | owner | `{ return_path }` returns `{ url }` of a Stripe Customer Portal session |
 | `GET /me/schedule`, `GET /me/profile`, `PATCH /me/profile` | staff | `from`, `to` for schedule |
+| `POST /public/contact` | none | `{ name, email, topic, message, adult, consent }`; returns `{ reference }`. Reject unless `adult` and `consent` are `true`; store the consent time; rate-limit |
+| `POST /public/data-requests` | none | `{ kind: DELETE\|ACCESS\|CORRECT, role, name, email, phone?, salonName?, details?, consent }`; returns `{ reference }`. Email the requester to verify before acting; finish within the days in `src/config/legal.ts` |
 
 ### Payments (Stripe)
 
