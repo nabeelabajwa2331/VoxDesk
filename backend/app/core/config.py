@@ -2,6 +2,7 @@
 
 import os
 from dataclasses import dataclass
+from email.utils import formataddr
 from functools import lru_cache
 from pathlib import Path
 
@@ -17,6 +18,16 @@ def _csv(value: str) -> list[str]:
 
 # Fast "lite" models first; each has its own free daily quota, so the list multiplies it.
 DEFAULT_GEMINI_MODELS = "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.5-flash"
+
+
+def _mail_from() -> str:
+    """MAIL_FROM ("VoxDesk AI <hello@example.com>"), or SMTP_FROM_NAME + SMTP_FROM_EMAIL."""
+    if os.environ.get("MAIL_FROM", "").strip():
+        return os.environ["MAIL_FROM"].strip()
+    email = os.environ.get("SMTP_FROM_EMAIL", "").strip()
+    if email:
+        return formataddr((os.environ.get("SMTP_FROM_NAME", "").strip() or "VoxDesk AI", email))
+    return "VoxDesk AI <no-reply@example.com>"
 
 
 def _default_tts() -> str:
@@ -140,9 +151,9 @@ def get_settings() -> Settings:
         mail_backend=os.environ.get("MAIL_BACKEND", "console").strip().lower(),
         smtp_host=os.environ.get("SMTP_HOST", "smtp-relay.brevo.com").strip(),
         smtp_port=int(os.environ.get("SMTP_PORT", "587")),
-        smtp_user=os.environ.get("SMTP_USER", "").strip(),
+        smtp_user=(os.environ.get("SMTP_USER") or os.environ.get("SMTP_USERNAME") or "").strip(),
         smtp_password=os.environ.get("SMTP_PASSWORD", ""),
-        mail_from=os.environ.get("MAIL_FROM", "VoxDesk AI <no-reply@example.com>").strip(),
+        mail_from=_mail_from(),
         livekit_url=os.environ.get("LIVEKIT_URL", "").strip(),
         livekit_api_key=os.environ.get("LIVEKIT_API_KEY", "").strip(),
         livekit_api_secret=os.environ.get("LIVEKIT_API_SECRET", "").strip(),
