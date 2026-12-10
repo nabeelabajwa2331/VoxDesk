@@ -182,7 +182,10 @@ CONN_OPTIONS = SessionConnectOptions(llm_conn_options=APIConnectOptions(timeout=
 def _tts(s):
     """The voice, chosen with TTS_PROVIDER in .env."""
     if s.tts_provider == "azure":
-        return azure.TTS(**_given(voice=s.azure_voice, speech_key=s.azure_speech_key, speech_region=s.azure_speech_region))
+        # The plugin labels speech en-US unless told otherwise, which makes Azure read numbers,
+        # times and dates the English way: take the language from the voice (ur-PK-UzmaNeural -> ur-PK).
+        language = "-".join(s.azure_voice.split("-")[:2])
+        return azure.TTS(**_given(voice=s.azure_voice, language=language, speech_key=s.azure_speech_key, speech_region=s.azure_speech_region))
     if s.tts_provider == "elevenlabs":
         return elevenlabs.TTS(**_given(model=s.elevenlabs_model, voice_id=s.elevenlabs_voice_id, api_key=s.eleven_api_key))
     raise ValueError(f"TTS_PROVIDER must be 'azure' or 'elevenlabs', not {s.tts_provider!r}")

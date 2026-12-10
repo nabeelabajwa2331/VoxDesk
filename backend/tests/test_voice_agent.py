@@ -61,7 +61,9 @@ def test_voice_follows_tts_provider():
     from voice_agent.agent import _tts
 
     s = replace(get_settings(), azure_speech_key="test-key", azure_speech_region="eastus", eleven_api_key="test-key")
-    assert isinstance(_tts(replace(s, tts_provider="azure")), azure.TTS)
+    voice = _tts(replace(s, tts_provider="azure", azure_voice="ur-PK-UzmaNeural"))
+    assert isinstance(voice, azure.TTS) and str(voice._opts.language).lower() == "ur-pk"  # not the plugin's en-US default
+    assert str(_tts(replace(s, tts_provider="azure", azure_voice="ur-IN-GulNeural"))._opts.language).lower() == "ur-in"
     assert isinstance(_tts(replace(s, tts_provider="elevenlabs")), elevenlabs.TTS)
     with pytest.raises(ValueError):
         _tts(replace(s, tts_provider="nope"))
