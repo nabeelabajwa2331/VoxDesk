@@ -3,7 +3,7 @@
 from app.db.base import Base
 from app.models.appointments import Appointment, CancellationRequest, IdempotencyKey
 from app.models.billing import BusinessIntegration, StripeEvent, Subscription
-from app.models.calls import Call
+from app.models.calls import Call, MinuteGrant
 from app.models.customers import Customer
 from app.models.feed import ActivityEvent, Notification
 from app.models.identity import BusinessMembership, EmailToken, NotificationPreference, StaffInvitation, User, UserSession
@@ -26,6 +26,7 @@ __all__ = [
     "Customer",
     "EmailToken",
     "IdempotencyKey",
+    "MinuteGrant",
     "Notification",
     "NotificationPreference",
     "Payment",

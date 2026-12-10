@@ -51,6 +51,22 @@ def test_language_model_follows_llm_provider():
         pass
 
 
+def test_voice_follows_tts_provider():
+    from dataclasses import replace
+
+    import pytest
+    from livekit.plugins import azure, elevenlabs
+
+    from app.core.config import get_settings
+    from voice_agent.agent import _tts
+
+    s = replace(get_settings(), azure_speech_key="test-key", azure_speech_region="eastus", eleven_api_key="test-key")
+    assert isinstance(_tts(replace(s, tts_provider="azure")), azure.TTS)
+    assert isinstance(_tts(replace(s, tts_provider="elevenlabs")), elevenlabs.TTS)
+    with pytest.raises(ValueError):
+        _tts(replace(s, tts_provider="nope"))
+
+
 def test_service_failures_are_described_for_the_owner():
     from types import SimpleNamespace
 
@@ -65,7 +81,7 @@ def test_service_failures_are_described_for_the_owner():
     assert _describe_failure(no_credits) == "AI service error: language model (Gemini) has no credits or free quota left"
     free_tier_used_up = err("llm_error", 429, {"status": "RESOURCE_EXHAUSTED"})
     assert "free quota" in _describe_failure(free_tier_used_up)
-    assert _describe_failure(err("tts_error", 401, None)) == "AI service error: voice (ElevenLabs) rejected the API key"
+    assert _describe_failure(err("tts_error", 401, None)) == "AI service error: voice (Azure) rejected the API key"
     assert _describe_failure(err("stt_error", 500, None)) == "AI service error: speech-to-text (Deepgram) failed"
 
 

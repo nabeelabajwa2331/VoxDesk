@@ -24,7 +24,7 @@ from livekit.agents import llm
 from livekit.agents.llm import ChatMessage
 from livekit.agents.types import APIConnectOptions
 from livekit.agents.voice.agent_session import SessionConnectOptions
-from livekit.plugins import deepgram, elevenlabs, google, openai, silero
+from livekit.plugins import azure, deepgram, elevenlabs, google, openai, silero
 
 from app.core.config import get_settings
 from app.db import new_session
@@ -179,12 +179,21 @@ def _llm(s):
 CONN_OPTIONS = SessionConnectOptions(llm_conn_options=APIConnectOptions(timeout=30.0, max_retry=0))
 
 
+def _tts(s):
+    """The voice, chosen with TTS_PROVIDER in .env."""
+    if s.tts_provider == "azure":
+        return azure.TTS(**_given(voice=s.azure_voice, speech_key=s.azure_speech_key, speech_region=s.azure_speech_region))
+    if s.tts_provider == "elevenlabs":
+        return elevenlabs.TTS(**_given(model=s.elevenlabs_model, voice_id=s.elevenlabs_voice_id, api_key=s.eleven_api_key))
+    raise ValueError(f"TTS_PROVIDER must be 'azure' or 'elevenlabs', not {s.tts_provider!r}")
+
+
 def _session_components(vad=None):
     s = get_settings()
     return dict(
         stt=deepgram.STT(**_given(model=s.deepgram_model, language=s.deepgram_language, api_key=s.deepgram_api_key)),
         llm=_llm(s),
-        tts=elevenlabs.TTS(**_given(model=s.elevenlabs_model, voice_id=s.elevenlabs_voice_id, api_key=s.eleven_api_key)),
+        tts=_tts(s),
         vad=vad or silero.VAD.load(),
     )
 
@@ -193,8 +202,9 @@ SERVICE_DOWN_APOLOGY = (
     "معذرت، ہمارے سسٹم میں ابھی تکنیکی مسئلہ ہے۔ براہِ کرم تھوڑی دیر بعد دوبارہ کال کریں۔ "
     "Sorry, we're having a technical problem. Please call again a little later."
 )
-_SERVICE_NAMES = {"stt_error": "speech-to-text (Deepgram)", "tts_error": "voice (ElevenLabs)"}
+_SERVICE_NAMES = {"stt_error": "speech-to-text (Deepgram)"}
 _LLM_NAMES = {"gemini": "Gemini", "openai": "OpenAI"}
+_TTS_NAMES = {"azure": "Azure", "elevenlabs": "ElevenLabs"}
 
 
 def _describe_failure(err) -> str:
@@ -203,6 +213,9 @@ def _describe_failure(err) -> str:
     if kind == "llm_error":
         provider = get_settings().llm_provider
         service = f"language model ({_LLM_NAMES.get(provider, provider)})"
+    elif kind == "tts_error":
+        provider = get_settings().tts_provider
+        service = f"voice ({_TTS_NAMES.get(provider, provider)})"
     else:
         service = _SERVICE_NAMES.get(kind, "AI service")
     cause = getattr(err, "error", err)
@@ -217,6 +230,36 @@ def _describe_failure(err) -> str:
     else:
         reason = "failed"
     return f"AI service error: {service} {reason}"
+
+
+# Out of minutes: the AI only takes a message and the call ends this long after.
+WRAP_UP_SECONDS = 60
+MINUTES_UP_PROMPT = (
+    "The salon's AI minutes have just run out. In one short sentence, tell the caller you need to end the call"
+    " in a moment, and offer to take a message for the salon (name, number, what they need)."
+)
+GOODBYE = "شکریہ، سیلون آپ سے جلد رابطہ کرے گا۔ اللہ حافظ۔ Thank you for calling, goodbye."
+
+
+def _call_limits(meta: dict) -> tuple[int | None, bool]:
+    """(seconds the AI may talk normally, message_only) from the signed dispatch metadata.
+    None: a call started before minutes were metered, so no limit."""
+    allowed = meta.get("allowed_seconds")
+    return (None if allowed is None else max(0, int(allowed))), bool(meta.get("message_only"))
+
+
+async def _enforce_minutes(ctx: JobContext, session: AgentSession, agent: "Receptionist", allowed: int | None, message_only: bool) -> None:
+    """Switch to message-only when the minutes run out, then end the call WRAP_UP_SECONDS later."""
+    if not message_only:
+        if allowed is None:
+            return
+        await asyncio.sleep(allowed)
+        agent.salon.config["minutes_used_up"] = True
+        agent.update_instructions(rx.build_instructions(agent.salon))
+        session.generate_reply(instructions=MINUTES_UP_PROMPT)
+    await asyncio.sleep(WRAP_UP_SECONDS)
+    await session.say(GOODBYE, allow_interruptions=False, add_to_chat_ctx=False).wait_for_playout()
+    ctx.shutdown("AI minutes used up")
 
 
 def _usage(session: AgentSession) -> dict:
@@ -260,8 +303,18 @@ async def entrypoint(ctx: JobContext) -> None:
         await asyncio.to_thread(_with_db, rx.finish_call, state, transcript, _usage(session), started)
 
     ctx.add_shutdown_callback(_save)
+    allowed, message_only = _call_limits(meta)
+    if message_only:  # out of minutes before the call started
+        salon.config["minutes_used_up"] = True
+    agent = Receptionist(salon, state)
     # record=False: no audio recording is kept (the transcript is saved instead), which
     # saves disk space and doesn't store callers' voices with LiveKit.
-    await session.start(agent=Receptionist(salon, state), room=ctx.room, record=False)
+    await session.start(agent=agent, room=ctx.room, record=False)
     # The greeting always plays in full; background noise can't cut it off.
     session.say(salon.config["greeting"], allow_interruptions=False)
+    limiter = asyncio.create_task(_enforce_minutes(ctx, session, agent, allowed, message_only))
+
+    async def _stop_limiter() -> None:
+        limiter.cancel()
+
+    ctx.add_shutdown_callback(_stop_limiter)

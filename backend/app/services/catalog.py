@@ -11,10 +11,10 @@ from app.api.errors import ApiError
 from app.models import Service, Staff, StaffService
 from app.schemas.catalog import ServiceCreate, ServiceOut, ServicePatch
 from app.services.auth import AuthContext
-from app.services.business import require_pro
+from app.services.business import require_paid
 from app.services.common import check_ids_owned, get_owned
 
-PRO_MESSAGE = "Services and pricing need the Pro plan."
+PRO_MESSAGE = "Services and pricing need a paid plan."
 NAME_TAKEN = "A service with this name already exists."
 
 
@@ -73,7 +73,7 @@ def _commit(db: Session) -> None:
 
 
 def create_service(db: Session, ctx: AuthContext, body: ServiceCreate) -> ServiceOut:
-    require_pro(db, ctx.business_id, PRO_MESSAGE)
+    require_paid(db, ctx.business_id, PRO_MESSAGE)
     _check_name_free(db, ctx.business_id, body.name)
     service = Service(
         business_id=ctx.business_id,
@@ -91,7 +91,7 @@ def create_service(db: Session, ctx: AuthContext, body: ServiceCreate) -> Servic
 
 
 def update_service(db: Session, ctx: AuthContext, service_id: uuid.UUID, body: ServicePatch) -> ServiceOut:
-    require_pro(db, ctx.business_id, PRO_MESSAGE)
+    require_paid(db, ctx.business_id, PRO_MESSAGE)
     service = get_owned(db, Service, service_id, ctx.business_id, "Service")
     sent = body.model_fields_set
     if "name" in sent and body.name is not None:

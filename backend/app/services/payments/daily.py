@@ -12,11 +12,12 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.db.enums import PaymentStatus, Plan
+from app.db.enums import PAID_PLANS, PaymentStatus
 from app.models import Payment, Subscription
 from app.services.common import now_utc
 from app.services.payments.entitlement import expire
 from app.services.payments.notify import notify_owners
+from app.services.payments.plans import PLAN_NAMES
 
 ABANDONED_CHECKOUT_AFTER = timedelta(hours=24)
 
@@ -36,7 +37,7 @@ def run_daily(db: Session) -> DailyResult:
     # 1. Renewal reminders for periods that won't renew by themselves, once per period.
     due = db.scalars(
         select(Subscription).where(
-            Subscription.plan == Plan.PRO,
+            Subscription.plan.in_(PAID_PLANS),
             Subscription.auto_renew.is_(False),
             Subscription.current_period_end > now,
             Subscription.current_period_end <= now + timedelta(days=s.renewal_reminder_days),
@@ -45,8 +46,8 @@ def run_daily(db: Session) -> DailyResult:
     ).all()
     for row in due:
         notify_owners(
-            db, row.business_id, "Pro renewal due",
-            f"Your Pro plan ends on {row.current_period_end:%d %b %Y}. Pay by card or bank transfer to keep Pro features.",
+            db, row.business_id, "Plan renewal due",
+            f"Your {PLAN_NAMES[row.plan]} plan ends on {row.current_period_end:%d %b %Y}. Pay by card or bank transfer to keep your AI minutes and paid features.",
         )
         row.renewal_reminder_sent_for = row.current_period_end
         result.reminders += 1
@@ -55,14 +56,15 @@ def run_daily(db: Session) -> DailyResult:
     # 2. Periods past their grace: record the downgrade and tell the owner.
     lapsed = db.scalars(
         select(Subscription).where(
-            Subscription.plan == Plan.PRO,
+            Subscription.plan.in_(PAID_PLANS),
             Subscription.current_period_end.is_not(None),
             Subscription.current_period_end + timedelta(days=s.billing_grace_days) <= now,
         ).with_for_update(skip_locked=True)
     ).all()
     for row in lapsed:
+        name = PLAN_NAMES[row.plan]
         expire(db, row)
-        notify_owners(db, row.business_id, "Pro plan ended", "Your Pro plan has ended. Renew from Settings to turn Pro features back on.")
+        notify_owners(db, row.business_id, f"{name} plan ended", f"Your {name} plan has ended. Choose a plan in Settings to turn its minutes and features back on.")
         result.expired += 1
     db.commit()
 

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import enums
 from app.db.base import Base, CreatedAt, Timestamps, UUIDPk
-from app.db.enums import PaymentMethod, PaymentStatus
+from app.db.enums import PaymentMethod, PaymentPurpose, PaymentStatus, Plan
 
 AUDIT_ACTORS = ("OWNER", "ADMIN", "SYSTEM", "SAFEPAY")
 
@@ -28,6 +28,10 @@ class Payment(UUIDPk, Timestamps, Base):
     method: Mapped[PaymentMethod] = mapped_column(enums.payment_method)
     status: Mapped[PaymentStatus] = mapped_column(enums.payment_status)
     amount_paisa: Mapped[int] = mapped_column(BigInteger)
+    # What it buys: a month of `plan`, or `minutes` extra AI minutes.
+    purpose: Mapped[PaymentPurpose] = mapped_column(enums.payment_purpose, server_default=PaymentPurpose.PLAN.value)
+    plan: Mapped[Plan | None] = mapped_column(enums.plan)
+    minutes: Mapped[int | None]
     currency: Mapped[str] = mapped_column(CHAR(3), server_default="PKR")
     # The Pro time this payment bought; set when it succeeds.
     period_start: Mapped[datetime | None]
@@ -51,6 +55,11 @@ class Payment(UUIDPk, Timestamps, Base):
         CheckConstraint("amount_paisa > 0", name="amount_positive"),
         CheckConstraint("currency ~ '^[A-Z]{3}$'", name="currency_iso"),
         CheckConstraint("method <> 'BANK_TRANSFER' OR transaction_reference IS NOT NULL", name="bank_transfer_has_reference"),
+        CheckConstraint(
+            "(purpose = 'PLAN' AND plan IS NOT NULL AND plan <> 'FREE' AND minutes IS NULL)"
+            " OR (purpose = 'MINUTES' AND plan IS NULL AND minutes > 0)",
+            name="purpose_matches_item",
+        ),
         Index(None, "business_id", "created_at"),
         Index("uq_payments_method_provider_ref", "method", "provider_ref", unique=True),
         # One bank transfer waiting for review per business.

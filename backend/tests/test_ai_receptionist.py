@@ -328,8 +328,20 @@ def test_test_call_token_is_scoped_to_its_room_and_salon(salon, db, monkeypatch)
     assert claims["video"]["room"] == call.room_name and claims["video"]["roomJoin"] is True
     dispatch = claims["roomConfig"]["agents"][0]
     assert dispatch["agentName"] == on.voice_agent_name
-    assert json.loads(dispatch["metadata"]) == {"call_id": str(call.id), "business_id": str(salon.business_id), "mode": "BROWSER_TEST"}
+    # No minutes at all (test tenants skip sign-up's trial): the AI may only take a message.
+    assert json.loads(dispatch["metadata"]) == {
+        "call_id": str(call.id), "business_id": str(salon.business_id), "mode": "BROWSER_TEST", "allowed_seconds": 0, "message_only": True,
+    }
+    assert body["messageOnly"] is True
     assert call.mode == CallMode.BROWSER_TEST and call.outcome == CallOutcome.IN_PROGRESS
+
+    from app.services import minutes
+
+    minutes.grant_trial(db, salon.business_id)
+    db.commit()
+    body = salon.tenant.owner.post("/api/receptionist/test-call").json()
+    meta = json.loads(_jwt_claims(body["token"])["roomConfig"]["agents"][0]["metadata"])
+    assert meta["allowed_seconds"] == 600 and meta["message_only"] is False and body["messageOnly"] is False
 
 
 def test_call_log_is_per_salon(salon, db, make_tenant):

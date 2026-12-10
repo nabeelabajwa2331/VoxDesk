@@ -7,6 +7,7 @@ import { todayKey } from '../../lib/time';
 import { cn } from '../../lib/cn';
 import { Wordmark } from '../ui/Logo';
 import { CountPill } from '../ui/Badge';
+import { PLAN_NAMES } from '../../features/billing/plans';
 
 export function useNavCounters() {
   const { user } = useSession();
@@ -32,7 +33,7 @@ export function NavItemLink({ item, counters, onNavigate }: { item: NavItem; cou
     >
       <Icon size={20} strokeWidth={1.75} aria-hidden="true" />
       <span className="flex-1">{item.label}</span>
-      {item.pro && <span className="rounded-full border border-current px-2 py-0.5 type-caption font-semibold opacity-90">Pro</span>}
+      {item.pro && <span className="rounded-full border border-current px-2 py-0.5 type-caption font-semibold opacity-90">Paid</span>}
       {count > 0 && <CountPill count={count} label={`${count} open`} />}
     </NavLink>
   );
@@ -88,7 +89,7 @@ function FooterPanel() {
 export function Sidebar() {
   const { user, business } = useSession();
   const counters = useNavCounters();
-  const subtitle = user.role === 'OWNER' ? `${business.plan === 'PRO' ? 'Pro' : 'Free'} plan · Owner` : ROLE_LABEL[user.role];
+  const subtitle = user.role === 'OWNER' ? `${PLAN_NAMES[business.plan]} plan · Owner` : ROLE_LABEL[user.role];
 
   return (
     <aside aria-label="Sidebar" className="sticky top-0 hidden h-dvh w-62 shrink-0 flex-col gap-6 overflow-y-auto border-r border-line bg-raised px-4 py-6 lg:flex print:hidden">

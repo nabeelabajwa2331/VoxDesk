@@ -16,7 +16,7 @@ import { Lock, Pencil, Plus, Tag } from '../../components/icons';
 
 export function ServicesPage() {
   const { business } = useSession();
-  if (business.plan !== 'PRO') return <ServicesLocked />;
+  if (business.plan === 'FREE') return <ServicesLocked />;
   return <ServicesManager />;
 }
 
@@ -204,22 +204,23 @@ function ServicesLocked() {
         <div className="flex flex-col gap-4 p-6">
           <div className="flex items-center gap-2">
             <Lock size={20} strokeWidth={1.75} aria-hidden="true" />
-            <span className="rounded-full border border-line-strong px-2 py-0.5 type-caption font-semibold">Pro</span>
+            <span className="rounded-full border border-line-strong px-2 py-0.5 type-caption font-semibold">Paid plans</span>
           </div>
           <div>
-            <h2 className="type-heading-md">Manage services and prices on the Pro plan</h2>
+            <h2 className="type-heading-md">Manage services and prices on any paid plan</h2>
             <p className="mt-2 max-w-2xl text-ink-muted">
               Add each service with its duration and price, choose which staff offer it, and hide services you are not taking bookings for. The AI receptionist then quotes your real prices on calls.
             </p>
           </div>
           <ButtonLink variant="primary" className="self-start" to="/owner/settings#billing">
-            Upgrade to Pro
+            See plans
           </ButtonLink>
           <p className="type-body-sm text-ink-muted">
-            Rs 4,999 a month, by card through Safepay or by bank transfer. Everything else in your dashboard keeps working on the Free plan.
+            Starter, Pro or Professional, from Rs 6,999 a month with AI receptionist minutes included. Everything else in your dashboard keeps working
+            on the Free plan.
           </p>
         </div>
-        <div className="border-t border-line bg-surface p-6" aria-label="Preview of the Pro feature">
+        <div className="border-t border-line bg-surface p-6" aria-label="Preview of the paid feature">
           <p className="mb-3 type-label text-ink-muted">Preview</p>
           <div className="pointer-events-none select-none overflow-hidden rounded-lg border border-line bg-raised opacity-70" inert>
             {PREVIEW.map((r) => (

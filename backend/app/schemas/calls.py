@@ -12,6 +12,8 @@ class TestCallOut(CamelModel):
     call_id: uuid.UUID
     url: str
     token: str
+    # Out of minutes: the AI will only take a message and end the call within a minute.
+    message_only: bool = False
 
 
 class TranscriptLine(CamelModel):

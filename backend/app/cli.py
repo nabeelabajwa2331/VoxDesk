@@ -7,6 +7,9 @@
     .venv\\Scripts\\python -m app.cli payments approve <payment-id> --admin "Hadia"
     .venv\\Scripts\\python -m app.cli payments reject <payment-id> --admin "Hadia" --reason "No matching transfer on the statement"
     .venv\\Scripts\\python -m app.cli billing daily
+    .venv\\Scripts\\python -m app.cli minutes show <business-id>
+    .venv\\Scripts\\python -m app.cli minutes grant <business-id> 30 --admin "Hadia" --reason "Call dropped"
+    .venv\\Scripts\\python -m app.cli usage report --month 2026-12
 
 Passwords are prompted for twice without echo, or read from stdin with --password-stdin
 (for scripts). They are never taken as arguments, which would leak them into shell
@@ -211,15 +214,17 @@ def add_member(args: argparse.Namespace) -> int:
 
 # --- Billing admin ---------------------------------------------------------------------
 # The platform admin checks each bank transfer against the real bank statement before
-# approving it. Approving is the only way a bank transfer grants Pro.
+# approving it. Approving is the only way a bank transfer grants a plan or minutes.
 
 
 def _payment_lines(payment, business_name: str) -> list[str]:
+    from app.services.payments.bank_transfer import describe
     from app.services.payments.entitlement import rupees
 
     return [
         f"Payment     {payment.id}",
         f"Business    {business_name} ({payment.business_id})",
+        f"Buys        {describe(payment)}",
         f"Status      {payment.status.value}",
         f"Amount due  Rs {rupees(payment.amount_paisa):,.0f} {payment.currency}",
         f"Reference   {payment.transaction_reference or '-'}",
@@ -295,9 +300,10 @@ def payments_review(args: argparse.Namespace) -> int:
             payment, business_name = _load_payment(db, args.payment_id)
             print("\n".join(_payment_lines(payment, business_name)))
             if approving:
-                _confirm("Is this exact amount and reference on the bank statement? Approve and grant one month of Pro?", args.yes)
+                item = bank_transfer.describe(payment)
+                _confirm(f"Is this exact amount and reference on the bank statement? Approve and grant {item}?", args.yes)
                 end = bank_transfer.approve(db, payment.id, admin, (args.note or "").strip() or None)
-                print(f"Approved. {business_name} is Pro until {end:%Y-%m-%d}.")
+                print(f"Approved. {business_name}: {item}" + (f", paid until {end:%Y-%m-%d}." if end else " added."))
             else:
                 _confirm("Reject this transfer? The owner will see the reason.", args.yes)
                 bank_transfer.reject(db, payment.id, admin, args.reason)
@@ -314,6 +320,90 @@ def billing_daily(args: argparse.Namespace) -> int:
     with new_session() as db:
         result = run_daily(db)
     print(f"Renewal reminders: {result.reminders}. Plans ended: {result.expired}. Abandoned checkouts closed: {result.abandoned_checkouts}.")
+    return 0
+
+
+# --- AI minutes -------------------------------------------------------------------------
+
+
+def _business_id(raw: str) -> uuid.UUID:
+    try:
+        return uuid.UUID(raw)
+    except ValueError:
+        raise CliError("Business id must be a UUID.") from None
+
+
+def _balance_lines(b) -> list[str]:
+    from app.services.payments.plans import PLAN_NAMES
+
+    lines = [f"Plan        {PLAN_NAMES[b.plan]}"]
+    if b.period_start:
+        lines.append(f"Period      {b.period_start:%Y-%m-%d} to {b.period_end:%Y-%m-%d}")
+        lines.append(f"Plan mins   {b.plan_used // 60} used of {b.plan_included // 60}")
+    lines.append(f"Extra mins  {b.extra_left // 60} left")
+    lines.append(f"Remaining   {b.remaining // 60} minutes")
+    return lines
+
+
+def minutes_show(args: argparse.Namespace) -> int:
+    from app.services import minutes
+
+    try:
+        business_id = _business_id(args.business_id)
+        with new_session() as db:
+            if db.get(Business, business_id) is None:
+                raise CliError("No business with that id.")
+            print("\n".join(_balance_lines(minutes.balance(db, business_id))))
+    except CliError as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    return 0
+
+
+def minutes_grant(args: argparse.Namespace) -> int:
+    from app.services import minutes
+
+    try:
+        admin = _required_text(args.admin, "--admin (your name, for the audit log)")
+        business_id = _business_id(args.business_id)
+        with new_session() as db:
+            b = minutes.adjust(db, business_id, args.minutes, args.reason, admin)
+        print(f"Done. {'Added' if args.minutes > 0 else 'Removed'} {abs(args.minutes)} extra minutes.")
+        print("\n".join(_balance_lines(b)))
+    except (CliError, ValueError) as exc:
+        print(exc, file=sys.stderr)
+        return 1
+    return 0
+
+
+def usage_report(args: argparse.Namespace) -> int:
+    from datetime import UTC, datetime
+
+    from app.core.config import get_settings
+    from app.services import minutes
+    from app.services.payments.entitlement import add_months
+
+    try:
+        now = datetime.now(UTC)
+        year, month = (int(x) for x in args.month.split("-")) if args.month else (now.year, now.month)
+        start = datetime(year, month, 1, tzinfo=UTC)
+    except ValueError:
+        print("--month must look like 2026-12.", file=sys.stderr)
+        return 1
+    end = add_months(start)
+    cost_per_minute = get_settings().cost_per_minute_paisa / 100
+    with new_session() as db:
+        rows = minutes.usage_report(db, start, end)
+    print(f"AI minutes and income, {start:%B %Y} (UTC). Cost estimate: Rs {cost_per_minute:,.2f} a minute (COST_PER_MINUTE_PAISA).\n")
+    print(f"{'Business':30} {'Plan':13} {'Calls':>5} {'Minutes':>8} {'Unbilled':>8} {'Income Rs':>10} {'Cost Rs':>9}")
+    calls = minutes_total = unbilled = income = cost_total = 0
+    for r in rows:
+        cost = r.minutes * cost_per_minute
+        print(f"{r.business[:30]:30} {r.plan:13} {r.calls:>5} {r.minutes:>8.1f} {r.unbilled_minutes:>8.1f} {r.revenue_paisa / 100:>10,.0f} {cost:>9,.0f}")
+        calls, minutes_total, unbilled = calls + r.calls, minutes_total + r.minutes, unbilled + r.unbilled_minutes
+        income, cost_total = income + r.revenue_paisa, cost_total + cost
+    print(f"{'Total':30} {'':13} {calls:>5} {minutes_total:>8.1f} {unbilled:>8.1f} {income / 100:>10,.0f} {cost_total:>9,.0f}")
+    print(f"\nIncome minus estimated AI cost: Rs {income / 100 - cost_total:,.0f}. Compare the cost with your provider bills.")
     return 0
 
 
@@ -369,6 +459,24 @@ def main(argv: list[str] | None = None) -> int:
     billing = commands.add_parser("billing", help="scheduled billing work", allow_abbrev=False)
     billing_cmds = billing.add_subparsers(dest="billing_command", required=True)
     billing_cmds.add_parser("daily", help="renewal reminders, expiry, abandoned checkouts (run daily)").set_defaults(func=billing_daily)
+
+    mins = commands.add_parser("minutes", help="a business's AI receptionist minutes", allow_abbrev=False)
+    mins_cmds = mins.add_subparsers(dest="minutes_command", required=True)
+    mshow = mins_cmds.add_parser("show", help="plan and extra minutes left")
+    mshow.add_argument("business_id")
+    mshow.set_defaults(func=minutes_show)
+    grant = mins_cmds.add_parser("grant", help="give extra minutes (negative takes them back)", allow_abbrev=False)
+    grant.add_argument("business_id")
+    grant.add_argument("minutes", type=int)
+    grant.add_argument("--admin", required=True, help="your name, recorded in the audit log")
+    grant.add_argument("--reason", required=True, help="recorded in the audit log")
+    grant.set_defaults(func=minutes_grant)
+
+    usage = commands.add_parser("usage", help="usage and income reports", allow_abbrev=False)
+    usage_cmds = usage.add_subparsers(dest="usage_command", required=True)
+    report = usage_cmds.add_parser("report", help="AI minutes, income and estimated cost per business for a month")
+    report.add_argument("--month", help="YYYY-MM (default: this month)")
+    report.set_defaults(func=usage_report)
 
     args = parser.parse_args(argv)
     if getattr(args, "password", None) is not None:

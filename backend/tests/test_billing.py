@@ -94,13 +94,15 @@ def test_billing_is_owner_only(make_tenant):
 def test_new_business_is_free(make_tenant):
     t = make_tenant()
     sub = t.owner.get("/api/billing/subscription").json()
+    minutes = sub.pop("minutes")
     assert sub == {"plan": "FREE", "status": "NONE", "cancelAtPeriodEnd": False, "hasBillingAccount": False, "autoRenew": False}
+    assert minutes == {"plan": "FREE", "included": 0, "used": 0, "planLeft": 0, "extraLeft": 0, "remaining": 0, "messageOnly": True}
 
 
 def test_bank_details_show_amount_and_business_reference(make_tenant):
     t = make_tenant()
     d = t.owner.get("/api/billing/bank-details").json()
-    assert d["amount"] == 4999 and d["currency"] == "PKR" and d["accountTitle"] == "VoxDesk AI"
+    assert "amount" not in d and d["currency"] == "PKR" and d["accountTitle"] == "VoxDesk AI"
     assert d["reference"] == f"VDX-{t.business_id.hex[:8].upper()}"
 
 
@@ -131,7 +133,7 @@ def test_card_checkout_unavailable_until_safepay_is_set_up(make_tenant):
 def test_submission_alone_never_grants_pro(make_tenant, db):
     t = make_tenant()
     p = submit(t)
-    assert p["status"] == "PENDING_REVIEW" and p["amount"] == 4999 and p["method"] == "BANK_TRANSFER"
+    assert p["status"] == "PENDING_REVIEW" and p["amount"] == 10999 and p["purpose"] == "PLAN" and p["plan"] == "PRO" and p["method"] == "BANK_TRANSFER"
     sub = t.owner.get("/api/billing/subscription").json()
     assert sub["plan"] == "FREE" and sub["pendingPayment"]["id"] == p["id"]
     assert effective_plan(db, t.business_id) == Plan.FREE
@@ -147,7 +149,7 @@ def test_approval_grants_one_month(make_tenant, db):
 
     sub = t.owner.get("/api/billing/subscription").json()
     assert sub["plan"] == "PRO" and sub["status"] == "ACTIVE" and sub["method"] == "BANK_TRANSFER"
-    assert sub["priceLabel"] == "Rs 4,999 / month" and sub["cancelAtPeriodEnd"] is True and "pendingPayment" not in sub
+    assert sub["priceLabel"] == "Rs 10,999 / month" and sub["cancelAtPeriodEnd"] is True and "pendingPayment" not in sub
     assert t.owner.get("/api/auth/session").json()["business"]["plan"] == "PRO"
     assert t.owner.post("/api/services", json=SERVICE).status_code == 201
 
@@ -217,7 +219,7 @@ def test_invalid_transfer_rejected(make_tenant, body_patch, field):
 def test_client_cannot_set_the_amount(make_tenant):
     t = make_tenant()
     r = t.owner.post("/api/billing/bank-transfers", json=transfer() | {"amount": 1, "amountPaisa": 1})
-    assert r.status_code == 201 and r.json()["amount"] == 4999
+    assert r.status_code == 201 and r.json()["amount"] == 10999
 
 
 # --- Periods -------------------------------------------------------------------------
@@ -238,7 +240,7 @@ def test_concurrent_grants_both_count(make_tenant, db):
     ids = []
     for _ in range(2):
         p = Payment(business_id=t.business_id, method=PaymentMethod.SAFEPAY_CARD, status=PaymentStatus.CREATED,
-                    amount_paisa=499900, provider_ref=f"track_{uuid.uuid4().hex}")
+                    amount_paisa=1099900, plan=Plan.PRO, provider_ref=f"track_{uuid.uuid4().hex}")
         db.add(p)
         db.flush()
         ids.append(p.id)
@@ -308,13 +310,13 @@ def test_daily_job_reminds_once_expires_once_and_closes_checkouts(make_tenant, d
     set_period_end(db, due.business_id, now + timedelta(days=3))
     set_period_end(db, lapsed.business_id, now - timedelta(days=5))
     stale = Payment(business_id=due.business_id, method=PaymentMethod.SAFEPAY_CARD, status=PaymentStatus.CREATED,
-                    amount_paisa=499900, provider_ref=f"track_{uuid.uuid4().hex}", created_at=now - timedelta(days=2))
+                    amount_paisa=1099900, plan=Plan.PRO, provider_ref=f"track_{uuid.uuid4().hex}", created_at=now - timedelta(days=2))
     db.add(stale)
     db.commit()
 
     first = run_daily(db)
     assert first.reminders >= 1 and first.expired >= 1 and first.abandoned_checkouts >= 1
-    assert "Pro renewal due" in owner_notifications(db, due.business_id)
+    assert "Plan renewal due" in owner_notifications(db, due.business_id)
     row = subscription(db, lapsed.business_id)
     assert row.plan == Plan.FREE and row.status == SubscriptionStatus.CANCELED
     assert "Pro plan ended" in owner_notifications(db, lapsed.business_id)
@@ -323,7 +325,7 @@ def test_daily_job_reminds_once_expires_once_and_closes_checkouts(make_tenant, d
     assert db.get(Payment, stale.id).status == PaymentStatus.EXPIRED
 
     second = run_daily(db)
-    assert owner_notifications(db, due.business_id).count("Pro renewal due") == 1
+    assert owner_notifications(db, due.business_id).count("Plan renewal due") == 1
     assert owner_notifications(db, lapsed.business_id).count("Pro plan ended") == 1
     assert second.expired == 0
 

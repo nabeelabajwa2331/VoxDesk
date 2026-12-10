@@ -13,13 +13,14 @@ from app.services.payments.entitlement import effective_plan
 
 
 def business_plan(db: Session, business_id: uuid.UUID) -> Plan:
-    """Pro only while the paid period (plus grace) lasts; no subscription row = FREE.
+    """A paid plan only while its paid period (plus grace) lasts; no subscription row = FREE.
     See app/services/payments/entitlement.py."""
     return effective_plan(db, business_id)
 
 
-def require_pro(db: Session, business_id: uuid.UUID, message: str) -> None:
-    if business_plan(db, business_id) != Plan.PRO:
+def require_paid(db: Session, business_id: uuid.UUID, message: str) -> None:
+    """Any paid plan (Starter, Pro, Professional) unlocks the paid features."""
+    if business_plan(db, business_id) == Plan.FREE:
         raise ApiError(402, "PLAN_REQUIRED", message)
 
 

@@ -12,6 +12,7 @@ import { Banner } from '../../components/ui/States';
 import { useToast } from '../../components/ui/Toast';
 import { WorkingHoursEditor, validateHours } from '../staff-management/WorkingHoursEditor';
 import { BillingCard } from '../billing/BillingCard';
+import { PLAN_NAMES } from '../billing/plans';
 import { TeamCard } from '../team/TeamCard';
 import { CircleCheck } from '../../components/icons';
 
@@ -260,7 +261,7 @@ function AccountSection() {
           <dt className="type-label text-ink-muted">Email</dt>
           <dd className="m-0 break-all">{user.email}</dd>
           <dt className="type-label text-ink-muted">Plan</dt>
-          <dd className="m-0">{business.plan === 'PRO' ? 'Pro' : 'Free'}</dd>
+          <dd className="m-0">{PLAN_NAMES[business.plan]}</dd>
         </dl>
         <form onSubmit={submit} noValidate className="flex flex-col gap-4 border-t border-line pt-4">
           <h3 className="font-semibold">Change password</h3>

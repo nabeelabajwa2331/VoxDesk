@@ -34,7 +34,12 @@ class CancellationStatus(StrEnum):
 
 class Plan(StrEnum):
     FREE = "FREE"
-    PRO = "PRO"
+    STARTER = "STARTER"  # 300 AI minutes a month
+    PRO = "PRO"  # 500
+    PROFESSIONAL = "PROFESSIONAL"  # 1000
+
+
+PAID_PLANS = (Plan.STARTER, Plan.PRO, Plan.PROFESSIONAL)
 
 
 class SubscriptionStatus(StrEnum):
@@ -103,6 +108,17 @@ class PaymentStatus(StrEnum):
     EXPIRED = "EXPIRED"  # checkout abandoned
 
 
+class PaymentPurpose(StrEnum):
+    PLAN = "PLAN"  # one month of a plan
+    MINUTES = "MINUTES"  # extra AI minutes, kept until used
+
+
+class MinuteGrantKind(StrEnum):
+    TRIAL = "TRIAL"  # once per business, on sign-up
+    PURCHASE = "PURCHASE"  # extra minutes paid for
+    ADJUSTMENT = "ADJUSTMENT"  # given or taken back by the platform admin
+
+
 class CallMode(StrEnum):
     BROWSER_TEST = "BROWSER_TEST"  # owner talking to the AI from the Receptionist page
     PHONE = "PHONE"
@@ -139,5 +155,7 @@ activity_actor = _pg_enum(ActivityActor, "activity_actor")
 after_hours_mode = _pg_enum(AfterHoursMode, "after_hours_mode")
 payment_method = _pg_enum(PaymentMethod, "payment_method")
 payment_status = _pg_enum(PaymentStatus, "payment_status")
+payment_purpose = _pg_enum(PaymentPurpose, "payment_purpose")
+minute_grant_kind = _pg_enum(MinuteGrantKind, "minute_grant_kind")
 call_mode = _pg_enum(CallMode, "call_mode")
 call_outcome = _pg_enum(CallOutcome, "call_outcome")

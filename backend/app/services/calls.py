@@ -14,6 +14,7 @@ from app.db.enums import CallMode, CallOutcome
 from app.models import Call
 from app.schemas.calls import CallDetailOut, CallOut, TestCallOut, TranscriptLine
 from app.services.auth import AuthContext
+from app.services import minutes
 from app.services.common import now_utc
 
 TOKEN_TTL = timedelta(minutes=15)  # time to join; the call itself may run longer
@@ -31,8 +32,15 @@ def start_test_call(db: Session, ctx: AuthContext) -> TestCallOut:
     db.commit()
 
     # The dispatch metadata is part of the signed token, so the browser can't change which
-    # salon or call the agent works for. The agent checks it against the calls table too.
-    metadata = json.dumps({"call_id": str(call.id), "business_id": str(ctx.business_id), "mode": call.mode.value})
+    # salon or call the agent works for, or how long it may talk. The agent checks the call
+    # against the calls table too.
+    allowed_seconds, message_only = minutes.call_allowance(db, ctx.business_id)
+    metadata = json.dumps(
+        {
+            "call_id": str(call.id), "business_id": str(ctx.business_id), "mode": call.mode.value,
+            "allowed_seconds": allowed_seconds, "message_only": message_only,
+        }
+    )
     token = (
         api.AccessToken(s.livekit_api_key, s.livekit_api_secret)
         .with_identity(f"owner-{ctx.membership.id}")
@@ -41,7 +49,7 @@ def start_test_call(db: Session, ctx: AuthContext) -> TestCallOut:
         .with_room_config(api.RoomConfiguration(agents=[api.RoomAgentDispatch(agent_name=s.voice_agent_name, metadata=metadata)]))
         .to_jwt()
     )
-    return TestCallOut(call_id=call.id, url=s.livekit_url, token=token)
+    return TestCallOut(call_id=call.id, url=s.livekit_url, token=token, message_only=message_only)
 
 
 def _out(call: Call) -> CallOut:

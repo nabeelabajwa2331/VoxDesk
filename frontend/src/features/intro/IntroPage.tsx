@@ -237,7 +237,7 @@ export function IntroPage() {
                 { icon: CalendarCheck, title: 'Live availability', body: 'Checks real free times before it books anything.' },
                 { icon: CalendarX, title: 'Cancellations, reviewed', body: 'Requests go to reception, who confirm or keep the booking.' },
                 { icon: Calendar, title: 'Google Calendar sync', body: 'Bookings show up in each stylist’s calendar.' },
-                { icon: Lock, title: 'Secure payments', body: 'Pay for Pro by card through Safepay, or by bank transfer. Card details never touch VoxDesk.' },
+                { icon: Lock, title: 'Secure payments', body: 'Pay for your plan by card through Safepay, or by bank transfer. Card details never touch VoxDesk.' },
               ].map((f, i) => (
                 <div key={f.title} data-reveal="scale" style={delay(80 * i)} className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-6">
                   <span className="flex size-11 items-center justify-center rounded-md bg-brand text-on-brand">
@@ -258,7 +258,7 @@ export function IntroPage() {
               Ready to see your salon’s day at a glance?
             </h2>
             <p data-reveal className="max-w-xl text-ink-muted" style={delay(220)}>
-              Create your salon in a minute and invite your receptionist and staff by email. Start on the Free plan and move to Pro when you want to manage services and prices.
+              Create your salon in a minute and invite your receptionist and staff by email. Start free with 10 AI receptionist minutes, then pick Starter, Pro or Professional for monthly minutes.
             </p>
             <div data-reveal className="flex flex-wrap justify-center gap-3" style={delay(320)}>
               <Link to="/signup" className={buttonClass('primary', 'md', 'no-underline px-6')}>

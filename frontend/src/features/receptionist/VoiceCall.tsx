@@ -6,7 +6,7 @@ import type { CallDetail, CallOutcome } from '../../types/domain';
 import { useFormat } from '../auth/AuthProvider';
 import { Card, CardHeader } from '../../components/ui/Card';
 import { AiPill, Badge, type BadgeTone } from '../../components/ui/Badge';
-import { Button } from '../../components/ui/Button';
+import { Button, ButtonLink } from '../../components/ui/Button';
 import { Banner, Loading, Spinner } from '../../components/ui/States';
 import { Phone, PhoneOff } from '../../components/icons';
 
@@ -37,7 +37,11 @@ export function VoiceCallCard() {
   const [lines, setLines] = useState<Line[]>([]);
   const [error, setError] = useState<unknown>(undefined);
   const [starting, setStarting] = useState(false);
+  const [messageOnly, setMessageOnly] = useState(false);
   const roomRef = useRef<Room | null>(null);
+  // Test calls use the salon's AI minutes like real calls (owners only reach this page).
+  const billing = useQuery(['billing'], () => (USING_MOCKS ? Promise.resolve(undefined) : api.billing.subscription()), []);
+  const minutes = billing.data?.minutes;
   const audioHost = useRef<HTMLDivElement>(null);
 
   useEffect(() => () => void roomRef.current?.disconnect(), []); // leave the call if the page closes
@@ -49,6 +53,7 @@ export function VoiceCallCard() {
     setState('connecting');
     try {
       const call = await api.receptionist.startTestCall();
+      setMessageOnly(!!call.messageOnly);
       const { Room, RoomEvent, Track } = await import('livekit-client'); // loaded only when a call starts
       const r = new Room({ adaptiveStream: true, dynacast: true });
       roomRef.current = r;
@@ -64,8 +69,8 @@ export function VoiceCallCard() {
         setRoom(null);
         roomRef.current = null;
         if (audioHost.current) audioHost.current.innerHTML = '';
-        invalidate('calls'); // the agent saves the call when it ends
-        setTimeout(() => invalidate('calls'), 3000);
+        invalidate('calls'); // the agent saves (and charges) the call when it ends
+        setTimeout(() => invalidate('calls', 'billing'), 3000);
       });
       // Live transcript: one text stream per spoken segment, for both sides.
       r.registerTextStreamHandler('lk.transcription', async (reader) => {
@@ -109,6 +114,9 @@ export function VoiceCallCard() {
         {error !== undefined && <Banner tone="danger">{errorMessage(error)}</Banner>}
         {room ? (
           <>
+            {messageOnly && (
+              <Banner tone="warning">Out of minutes: the AI will only take a message, and the call ends after about a minute.</Banner>
+            )}
             <p className="flex items-center gap-2 font-semibold" aria-live="polite">
               {state === 'listening' ? <span className="size-2.5 rounded-full bg-success-fg" aria-hidden="true" /> : <Spinner size={16} />}
               {STATE_LABEL[state]}
@@ -132,6 +140,22 @@ export function VoiceCallCard() {
                 ? 'Voice calls need the real VoxDesk server, so they are off in this demo. Use the text test below.'
                 : 'Your browser will ask to use the microphone. Try: “Kal shaam haircut ka time hai?”'}
             </p>
+            {minutes && (
+              <p className="m-0 type-body-sm">
+                <span className="font-semibold">{minutes.remaining.toLocaleString('en-PK')} AI minutes left.</span>{' '}
+                <span className="text-ink-muted">Test calls use them too.</span>
+              </p>
+            )}
+            {minutes?.messageOnly && (
+              <Banner tone="warning">
+                <span className="flex flex-col gap-2">
+                  You&apos;re out of AI minutes, so the receptionist only takes messages and keeps calls to about a minute.
+                  <ButtonLink to="/owner/settings#billing" size="sm" className="self-start">
+                    Buy minutes or choose a plan
+                  </ButtonLink>
+                </span>
+              </Banner>
+            )}
             <Button
               variant="primary"
               icon={<Phone size={18} strokeWidth={1.75} aria-hidden="true" />}

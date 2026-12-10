@@ -58,7 +58,7 @@ export function SignUpPage() {
   return (
     <AuthLayout
       title="Create your salon"
-      subtitle="Start on the Free plan. Upgrade to Pro (Rs 4,999 a month) whenever you like."
+      subtitle="Start free with 10 AI receptionist minutes. Choose a plan from Rs 6,999 a month whenever you like."
       footer={
         <>
           Already have an account? <Link to="/login">Sign in</Link>

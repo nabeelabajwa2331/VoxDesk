@@ -3,13 +3,13 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import ForeignKey, Index, Integer, String, Text, text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, String, Text, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import enums
-from app.db.base import Base, Timestamps, UUIDPk
-from app.db.enums import CallMode, CallOutcome
+from app.db.base import Base, CreatedAt, Timestamps, UUIDPk
+from app.db.enums import CallMode, CallOutcome, MinuteGrantKind
 
 
 class Call(UUIDPk, Timestamps, Base):
@@ -34,5 +34,36 @@ class Call(UUIDPk, Timestamps, Base):
     transcript: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
     # Model usage reported by LiveKit (tokens, audio seconds, characters) for cost tracking.
     usage: Mapped[dict] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    # How the call was paid for (app/services/minutes.py), set once when it ends: seconds from
+    # the plan's monthly minutes, from extra minutes, and beyond both (not charged).
+    plan_seconds: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    extra_seconds: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    unbilled_seconds: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    billed_at: Mapped[datetime | None]
 
-    __table_args__ = (Index(None, "business_id", "created_at"),)
+    __table_args__ = (
+        Index(None, "business_id", "created_at"),
+        CheckConstraint("plan_seconds >= 0 AND extra_seconds >= 0 AND unbilled_seconds >= 0", name="billed_seconds_nonneg"),
+    )
+
+
+class MinuteGrant(UUIDPk, CreatedAt, Base):
+    """Extra AI minutes added to a business (insert-only ledger). The balance is the sum of
+    grants minus the extra seconds calls used; extra minutes never expire."""
+
+    __tablename__ = "minute_grants"
+
+    business_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("businesses.id", ondelete="CASCADE"))
+    kind: Mapped[MinuteGrantKind] = mapped_column(enums.minute_grant_kind)
+    seconds: Mapped[int] = mapped_column(Integer)  # negative only for an ADJUSTMENT taking minutes back
+    payment_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("payments.id"), unique=True)
+    note: Mapped[str | None] = mapped_column(Text)
+
+    __table_args__ = (
+        Index(None, "business_id"),
+        CheckConstraint("seconds <> 0", name="seconds_nonzero"),
+        CheckConstraint("kind = 'ADJUSTMENT' OR seconds > 0", name="only_adjustments_negative"),
+        CheckConstraint("(kind = 'PURCHASE') = (payment_id IS NOT NULL)", name="purchase_has_payment"),
+        # The free trial is given once per business.
+        Index("uq_minute_grants_trial_business_id", "business_id", unique=True, postgresql_where=text("kind = 'TRIAL'")),
+    )

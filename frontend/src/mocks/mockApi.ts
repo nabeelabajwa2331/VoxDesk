@@ -9,7 +9,10 @@ import type {
   CancellationRequest,
   Customer,
   Invitation,
+  MinutesBalance,
+  PaidPlan,
   Payment,
+  Plans,
   Role,
   Session,
   Slot,
@@ -44,7 +47,7 @@ let counter = 1000;
 const staffPrefs = new Map<string, Business['notifications']>();
 const passwords = new Map<string, string>();
 const subscriptions = new Map<string, Subscription>();
-const checkoutSessions = new Map<string, { businessId: string; paid: boolean }>();
+const checkoutSessions = new Map<string, { businessId: string; plan: PaidPlan; paid: boolean }>();
 const payments = new Map<string, Payment[]>();
 
 // Sign-up and team (demo): emails aren't sent; their links are returned as `demoLink`.
@@ -64,23 +67,66 @@ const demoToken = () => `${Date.now().toString(36)}${Math.random().toString(36).
 const DAY_MS = 86_400_000;
 const liveInvite = (i: DemoInvite) => !i.accepted && !i.revoked;
 
-const PRO_AMOUNT = 4999;
-const PRO_PRICE_LABEL = 'Rs 4,999 / month';
+// Same prices and minutes as the backend defaults (backend/app/services/payments/plans.py).
+const PLANS: Plans = {
+  plans: [
+    { plan: 'STARTER', name: 'Starter', minutes: 300, price: 6999 },
+    { plan: 'PRO', name: 'Pro', minutes: 500, price: 10999 },
+    { plan: 'PROFESSIONAL', name: 'Professional', minutes: 1000, price: 19999 },
+  ],
+  extraMinutePrice: 25,
+  minExtraMinutes: 30,
+  maxExtraMinutes: 5000,
+  trialMinutes: 10,
+  currency: 'PKR',
+};
+const planOption = (plan: PaidPlan) => PLANS.plans.find((p) => p.plan === plan)!;
+const priceLabel = (plan: PaidPlan) => `Rs ${planOption(plan).price.toLocaleString('en-PK')} / month`;
 const DEMO_TRANSFER_REVIEW_MS = 8000;
 
+type SubscriptionBase = Omit<Subscription, 'minutes' | 'pendingPayment'>;
+
+/** Demo AI minutes per business: plan minutes used this period, and extra minutes left. */
+const minuteState = new Map<string, { planUsed: number; extra: number }>();
+
+function minutesFor(business: Business, s: SubscriptionBase): MinutesBalance {
+  let m = minuteState.get(business.id);
+  if (!m) {
+    m = s.plan === 'FREE' ? { planUsed: 0, extra: PLANS.trialMinutes } : { planUsed: 137, extra: 0 };
+    minuteState.set(business.id, m);
+  }
+  const included = s.plan === 'FREE' ? 0 : planOption(s.plan).minutes;
+  const planLeft = Math.max(0, included - m.planUsed);
+  let periodStart: string | undefined;
+  if (s.plan !== 'FREE' && s.currentPeriodEnd) {
+    const d = new Date(s.currentPeriodEnd);
+    d.setMonth(d.getMonth() - 1);
+    periodStart = d.toISOString();
+  }
+  return {
+    plan: s.plan, included, used: Math.min(m.planUsed, included), planLeft, extraLeft: m.extra, remaining: planLeft + m.extra,
+    periodStart, periodEnd: s.plan === 'FREE' ? undefined : s.currentPeriodEnd, messageOnly: planLeft + m.extra <= 0,
+  };
+}
+
+const bases = new Map<string, SubscriptionBase>();
+
 function subscriptionFor(business: Business): Subscription {
-  let s = subscriptions.get(business.id);
+  let s = bases.get(business.id);
   if (!s) {
-    s = business.plan === 'PRO'
+    const plan = business.plan;
+    s = plan !== 'FREE'
       ? {
-          plan: 'PRO', status: 'ACTIVE', priceLabel: PRO_PRICE_LABEL, method: 'BANK_TRANSFER', autoRenew: false,
+          plan, status: 'ACTIVE', priceLabel: priceLabel(plan), method: 'BANK_TRANSFER', autoRenew: false,
           currentPeriodEnd: new Date(Date.now() + 12 * 86_400_000).toISOString(), cancelAtPeriodEnd: true, hasBillingAccount: false,
         }
       : { plan: 'FREE', status: 'NONE', cancelAtPeriodEnd: false, hasBillingAccount: false, autoRenew: false };
-    subscriptions.set(business.id, s);
+    bases.set(business.id, s);
   }
   const pending = (payments.get(business.id) ?? []).find((p) => p.status === 'PENDING_REVIEW');
-  return { ...s, pendingPayment: pending };
+  const full: Subscription = { ...s, minutes: minutesFor(business, s), pendingPayment: pending };
+  subscriptions.set(business.id, full);
+  return full;
 }
 
 function paymentsFor(businessId: string): Payment[] {
@@ -89,19 +135,33 @@ function paymentsFor(businessId: string): Payment[] {
   return list;
 }
 
-/** What the backend does when a payment is confirmed: one more month, stacked on the current period. */
+/**
+ * What the backend does when a payment is confirmed: extra minutes are added, or one more
+ * month of the plan is stacked on the current period (a new plan starts when it ends).
+ */
 function grantMonth(business: Business, payment: Payment) {
   const s = subscriptionFor(business);
-  const currentEnd = s.plan === 'PRO' && s.currentPeriodEnd ? new Date(s.currentPeriodEnd) : undefined;
-  const start = currentEnd && currentEnd.getTime() > Date.now() ? currentEnd : new Date();
+  const m = minuteState.get(business.id)!;
+  if (payment.purpose === 'MINUTES') {
+    payment.status = 'SUCCEEDED';
+    m.extra += payment.minutes ?? 0;
+    return;
+  }
+  const plan = payment.plan ?? 'PRO';
+  const currentEnd = s.plan !== 'FREE' && s.currentPeriodEnd ? new Date(s.currentPeriodEnd) : undefined;
+  const stacked = !!currentEnd && currentEnd.getTime() > Date.now();
+  const start = stacked && currentEnd ? currentEnd : new Date();
   const end = new Date(start);
   end.setMonth(end.getMonth() + 1);
   Object.assign(payment, { status: 'SUCCEEDED', periodStart: start.toISOString(), periodEnd: end.toISOString() });
-  subscriptions.set(business.id, {
-    plan: 'PRO', status: 'ACTIVE', priceLabel: PRO_PRICE_LABEL, method: payment.method, autoRenew: false,
+  const current = stacked && s.plan !== 'FREE' ? s.plan : plan;
+  if (!stacked) m.planUsed = 0;
+  bases.set(business.id, {
+    plan: current, status: 'ACTIVE', priceLabel: priceLabel(plan), method: payment.method, autoRenew: false,
     currentPeriodEnd: end.toISOString(), cancelAtPeriodEnd: true, hasBillingAccount: false,
+    nextPlan: current !== plan ? plan : undefined,
   });
-  business.plan = 'PRO';
+  business.plan = current;
 }
 
 function data(): Db {
@@ -872,7 +932,7 @@ export const mockApi: VoxDeskApi = {
     },
     async create(input) {
       const { business } = ctx('OWNER');
-      if (business.plan !== 'PRO') fail(402, 'PLAN_REQUIRED', 'Services and pricing need the Pro plan.');
+      if (business.plan === 'FREE') fail(402, 'PLAN_REQUIRED', 'Services and pricing need a paid plan.');
       requireText({ name: input.name });
       if (input.durationMin <= 0) fail(422, 'VALIDATION', 'Please fix the highlighted fields.', { durationMin: 'Enter a duration.' });
       assertServiceNameFree(business.id, input.name);
@@ -885,7 +945,7 @@ export const mockApi: VoxDeskApi = {
     },
     async update(id, patch) {
       const { business } = ctx('OWNER');
-      if (business.plan !== 'PRO') fail(402, 'PLAN_REQUIRED', 'Services and pricing need the Pro plan.');
+      if (business.plan === 'FREE') fail(402, 'PLAN_REQUIRED', 'Services and pricing need a paid plan.');
       const svc = findIn(data().services, id, business.id, 'Service');
       if (patch.name !== undefined) {
         requireText({ name: patch.name });
@@ -1062,6 +1122,10 @@ export const mockApi: VoxDeskApi = {
       const { business } = ctx('OWNER');
       return delay(subscriptionFor(business));
     },
+    async plans() {
+      ctx('OWNER');
+      return delay(PLANS);
+    },
     async payments() {
       const { business } = ctx('OWNER');
       return delay([...paymentsFor(business.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
@@ -1070,7 +1134,7 @@ export const mockApi: VoxDeskApi = {
       const { business } = ctx('OWNER');
       if (input.method === 'SAFEPAY_RECURRING') fail(503, 'SERVER', 'Automatic monthly payments are not available yet.');
       const id = nextId('track_demo');
-      checkoutSessions.set(id, { businessId: business.id, paid: false });
+      checkoutSessions.set(id, { businessId: business.id, plan: input.plan, paid: false });
       const q = new URLSearchParams({ mode: 'checkout', session: id, return: input.returnPath });
       return delay({ url: `/demo-stripe?${q}` }, 500);
     },
@@ -1083,7 +1147,6 @@ export const mockApi: VoxDeskApi = {
         accountTitle: 'VoxDesk AI (demo)',
         bankName: 'Demo Bank',
         iban: 'PK00DEMO0000000000000000',
-        amount: PRO_AMOUNT,
         currency: 'PKR',
         reference: `VDX-${business.id.replace(/[^a-z0-9]/gi, '').slice(-8).toUpperCase()}`,
       });
@@ -1095,6 +1158,11 @@ export const mockApi: VoxDeskApi = {
       if (!/^[A-Z0-9][A-Z0-9/_.-]{3,63}$/.test(reference)) fields.transactionReference = 'Enter the transaction ID / reference from your bank (4 to 64 letters or digits).';
       if (!input.payerName.trim()) fields.payerName = 'This field is required.';
       if (!input.payerBank.trim()) fields.payerBank = 'This field is required.';
+      const isPlan = input.purpose === 'PLAN';
+      const minutes = input.minutes ?? 0;
+      if (isPlan && !PLANS.plans.some((p) => p.plan === input.plan)) fields.request = 'Choose Starter, Pro or Professional.';
+      if (!isPlan && !(Number.isInteger(minutes) && minutes >= PLANS.minExtraMinutes && minutes <= PLANS.maxExtraMinutes))
+        fields.request = `Buy between ${PLANS.minExtraMinutes} and ${PLANS.maxExtraMinutes.toLocaleString('en-PK')} extra minutes.`;
       // The salon's today, like the API: before 5 AM in Pakistan, UTC is still on yesterday.
       if (!input.paidOn || input.paidOn > dateKey(new Date(), business.timeZone)) fields.paidOn = "The transfer date can't be in the future.";
       if (Object.keys(fields).length) fail(422, 'VALIDATION', 'Please fix the highlighted fields.', fields);
@@ -1103,7 +1171,10 @@ export const mockApi: VoxDeskApi = {
       if ([...payments.values()].flat().some((p) => p.transactionReference === reference && p.status !== 'REJECTED'))
         fail(409, 'CONFLICT', 'This transaction reference has already been submitted.');
       const payment: Payment = {
-        id: nextId('pay'), method: 'BANK_TRANSFER', status: 'PENDING_REVIEW', amount: PRO_AMOUNT, currency: 'PKR',
+        id: nextId('pay'), method: 'BANK_TRANSFER', status: 'PENDING_REVIEW', currency: 'PKR',
+        ...(isPlan
+          ? { purpose: 'PLAN' as const, plan: input.plan, amount: planOption(input.plan!).price }
+          : { purpose: 'MINUTES' as const, minutes, amount: minutes * PLANS.extraMinutePrice }),
         transactionReference: reference, paidOn: input.paidOn, createdAt: new Date().toISOString(),
       };
       list.push(payment);
@@ -1201,7 +1272,8 @@ export const demoStripe = {
     if (session.paid) return delay(undefined, 300);
     session.paid = true;
     const payment: Payment = {
-      id: nextId('pay'), method: 'SAFEPAY_CARD', status: 'CREATED', amount: PRO_AMOUNT, currency: 'PKR', createdAt: new Date().toISOString(),
+      id: nextId('pay'), method: 'SAFEPAY_CARD', status: 'CREATED', purpose: 'PLAN', plan: session!.plan, amount: planOption(session!.plan).price,
+      currency: 'PKR', createdAt: new Date().toISOString(),
     };
     paymentsFor(business.id).push(payment);
     // The webhook confirms the payment a moment after the shopper returns.

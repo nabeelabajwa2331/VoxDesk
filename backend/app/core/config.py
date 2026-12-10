@@ -19,6 +19,13 @@ def _csv(value: str) -> list[str]:
 DEFAULT_GEMINI_MODELS = "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemini-3.5-flash"
 
 
+def _default_tts() -> str:
+    """Azure unless only an ElevenLabs key is set, so adding Azure later needs no other change."""
+    if not os.environ.get("AZURE_SPEECH_KEY", "").strip() and os.environ.get("ELEVEN_API_KEY", "").strip():
+        return "elevenlabs"
+    return "azure"
+
+
 @dataclass(frozen=True)
 class Settings:
     app_env: str
@@ -38,7 +45,13 @@ class Settings:
     stripe_webhook_secret: str
     stripe_price_pro: str
     # Billing (provider-neutral). The Pro price is set here only, never by the client.
+    # Monthly plan prices and the extra-minute price, in paisa (app/services/payments/plans.py).
+    starter_amount_paisa: int
     pro_amount_paisa: int
+    professional_amount_paisa: int
+    extra_minute_paisa: int
+    # What one AI minute costs us (speech, language model, voice, LiveKit), for `usage report`.
+    cost_per_minute_paisa: int
     billing_grace_days: int
     renewal_reminder_days: int
     # Manual bank transfer: shown to owners; transfer is off while the title or IBAN/account number is empty.
@@ -73,6 +86,10 @@ class Settings:
     gemini_thinking: str  # empty = the model's default; MINIMAL / LOW / ... where supported
     openai_api_key: str
     openai_model: str
+    tts_provider: str  # "azure" (free F0 tier) or "elevenlabs"
+    azure_speech_key: str
+    azure_speech_region: str
+    azure_voice: str
     eleven_api_key: str
     elevenlabs_model: str
     elevenlabs_voice_id: str
@@ -104,7 +121,11 @@ def get_settings() -> Settings:
         stripe_secret_key=os.environ.get("STRIPE_SECRET_KEY", ""),
         stripe_webhook_secret=os.environ.get("STRIPE_WEBHOOK_SECRET", ""),
         stripe_price_pro=os.environ.get("STRIPE_PRICE_PRO", ""),
-        pro_amount_paisa=int(os.environ.get("PRO_AMOUNT_PAISA", "499900")),  # Rs 4,999
+        starter_amount_paisa=int(os.environ.get("STARTER_AMOUNT_PAISA", "699900")),  # Rs 6,999, 300 min
+        pro_amount_paisa=int(os.environ.get("PRO_AMOUNT_PAISA", "1099900")),  # Rs 10,999, 500 min
+        professional_amount_paisa=int(os.environ.get("PROFESSIONAL_AMOUNT_PAISA", "1999900")),  # Rs 19,999, 1000 min
+        extra_minute_paisa=int(os.environ.get("EXTRA_MINUTE_PAISA", "2500")),  # Rs 25
+        cost_per_minute_paisa=int(os.environ.get("COST_PER_MINUTE_PAISA", "900")),  # about Rs 9
         billing_grace_days=int(os.environ.get("BILLING_GRACE_DAYS", "3")),
         renewal_reminder_days=int(os.environ.get("RENEWAL_REMINDER_DAYS", "5")),
         bank_account_title=os.environ.get("BANK_ACCOUNT_TITLE", "").strip(),
@@ -135,6 +156,10 @@ def get_settings() -> Settings:
         gemini_thinking=os.environ.get("GEMINI_THINKING", "").strip().upper(),
         openai_api_key=os.environ.get("OPENAI_API_KEY", "").strip(),
         openai_model=os.environ.get("OPENAI_MODEL", "gpt-4.1").strip(),
+        tts_provider=(os.environ.get("TTS_PROVIDER") or _default_tts()).strip().lower(),
+        azure_speech_key=os.environ.get("AZURE_SPEECH_KEY", "").strip(),
+        azure_speech_region=os.environ.get("AZURE_SPEECH_REGION", "").strip(),
+        azure_voice=os.environ.get("AZURE_VOICE", "ur-PK-UzmaNeural").strip(),
         eleven_api_key=os.environ.get("ELEVEN_API_KEY", "").strip(),
         elevenlabs_model=os.environ.get("ELEVENLABS_MODEL", "eleven_v4_turbo").strip(),
         elevenlabs_voice_id=os.environ.get("ELEVENLABS_VOICE_ID", "").strip(),

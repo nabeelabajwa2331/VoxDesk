@@ -48,6 +48,7 @@ from app.services.activity import log_activity
 from app.services.auth import AuthContext
 from app.services.availability import compute_slots
 from app.services.booking import UPCOMING, cancel_appointment, create_appointment
+from app.services import minutes
 from app.services.common import now_utc, to_e164
 from app.services.hours import week_out
 from app.services.payments.notify import notify_owners
@@ -149,7 +150,13 @@ def build_instructions(salon: Salon, now: datetime | None = None) -> str:
     staff = "\n".join(f"- {s['name']} (id {s['id']}), {s['title']}" for s in salon.staff) or "- (no staff listed)"
     faqs = "\n".join(f"- Q: {q}\n  A: {a}" for q, a in salon.faqs) or "- (none)"
 
-    if not c["is_active"]:
+    if c.get("minutes_used_up"):
+        mode = (
+            "The salon's AI receptionist minutes are used up, so this call is short. Do not book, cancel or look up"
+            " anything. Apologise that phone booking isn't available right now, take a message with take_message"
+            " (name, number, what they need), say the salon will call back, and say goodbye."
+        )
+    elif not c["is_active"]:
         mode = "The AI receptionist is switched OFF for this salon. Do not book or cancel anything. Apologise, take a message with take_message, and say the salon will call back."
     elif not open_now and c["after_hours"] == AfterHoursMode.TAKE_MESSAGE:
         mode = "The salon is CLOSED right now. Do not book or cancel. Give the opening hours, then offer to take a message with take_message."
@@ -263,6 +270,8 @@ def _booking_window(salon: Salon) -> tuple[datetime, date]:
 
 def _booking_blocked(salon: Salon) -> str | None:
     c = salon.config
+    if c.get("minutes_used_up"):
+        return "Phone booking isn't available right now (minutes used up). Take a message instead."
     if not c["is_active"]:
         return "The receptionist can't make bookings right now. Take a message instead."
     if not c["allow_booking"]:
@@ -435,6 +444,8 @@ def find_my_appointments(db: Session, salon: Salon, caller_phone: str) -> dict:
 
 def request_cancellation(db: Session, salon: Salon, state: CallState, appointment_id: str, caller_phone: str, reason: str = "") -> dict:
     c = salon.config
+    if c.get("minutes_used_up"):
+        return _err("Phone cancellations aren't available right now (minutes used up). Take a message instead.")
     if not c["allow_cancellation"]:
         return _err("Cancellations can't be done by phone. Take a message for the salon instead.")
     business = db.get(Business, salon.business_id)
@@ -528,4 +539,5 @@ def finish_call(db: Session, state: CallState, transcript: list[dict], usage: di
     ctx = ai_context(db, call.business_id)
     test = " (test call)" if call.mode.value == "BROWSER_TEST" else ""
     log_activity(db, ctx, ActivityKind.ANSWERED, f"Answered a call{test}: {call.summary}", state.appointment_id)
+    minutes.charge_call(db, call)
     db.commit()

@@ -1,7 +1,8 @@
-"""Manual bank transfer: the owner transfers Rs 4,999 to the configured account and reports
-the bank's transaction reference; the platform admin checks the actual bank statement and
-approves or rejects it from the CLI. Submitting alone never grants Pro, and no screenshot
-or other owner-supplied evidence counts as proof of payment."""
+"""Manual bank transfer: the owner transfers the price of a plan month or of extra minutes to
+the configured account and reports the bank's transaction reference; the platform admin
+checks the actual bank statement and approves or rejects it from the CLI. Submitting alone
+never grants anything, and no screenshot or other owner-supplied evidence counts as proof
+of payment."""
 
 import uuid
 from datetime import date, datetime, timedelta
@@ -13,13 +14,15 @@ from sqlalchemy.orm import Session
 
 from app.api.errors import ApiError, validation
 from app.core.config import get_settings
-from app.db.enums import PaymentMethod, PaymentStatus
+from app.db.enums import PaymentMethod, PaymentPurpose, PaymentStatus
 from app.models import Business, Payment
 from app.schemas.billing import BankDetailsOut, BankTransferIn
 from app.services.auth import AuthContext
 from app.services.common import now_utc
 from app.services.payments import audit
-from app.services.payments.entitlement import BillingError, grant_month, rupees
+from app.services import minutes as minutes_service
+from app.services.payments import plans
+from app.services.payments.entitlement import BillingError, grant_month
 from app.services.payments.notify import notify_owners
 
 MAX_TRANSFER_AGE_DAYS = 60
@@ -49,7 +52,6 @@ def bank_details(business_id: uuid.UUID) -> BankDetailsOut:
         bank_name=s.bank_name,
         iban=s.bank_iban or None,
         account_number=s.bank_account_number or None,
-        amount=rupees(s.pro_amount_paisa),
         currency="PKR",
         reference=reference_code(business_id),
     )
@@ -65,11 +67,18 @@ def submit(db: Session, ctx: AuthContext, body: BankTransferIn) -> Payment:
     if body.paid_on < today - timedelta(days=MAX_TRANSFER_AGE_DAYS):
         raise validation("Please fix the highlighted fields.", {"paidOn": f"Submit transfers made in the last {MAX_TRANSFER_AGE_DAYS} days."})
 
+    if body.purpose == PaymentPurpose.PLAN:
+        amount = plans.plan_price_paisa(body.plan)
+    else:
+        amount = plans.extra_minutes_price_paisa(body.minutes)
     payment = Payment(
         business_id=ctx.business_id,
         method=PaymentMethod.BANK_TRANSFER,
         status=PaymentStatus.PENDING_REVIEW,
-        amount_paisa=get_settings().pro_amount_paisa,
+        amount_paisa=amount,
+        purpose=body.purpose,
+        plan=body.plan,
+        minutes=body.minutes,
         currency="PKR",
         transaction_reference=body.transaction_reference,
         payer_name=body.payer_name,
@@ -86,7 +95,8 @@ def submit(db: Session, ctx: AuthContext, body: BankTransferIn) -> Payment:
         raise ApiError(409, "CONFLICT", DUPLICATES.get(constraint, "This transfer could not be recorded.")) from None
     audit.record(
         db, ctx.business_id, "bank_transfer_submitted", actor="OWNER", actor_user_id=ctx.user.id, payment_id=payment.id,
-        details={"transaction_reference": body.transaction_reference, "paid_on": body.paid_on.isoformat(), "payer_bank": body.payer_bank},
+        details={"transaction_reference": body.transaction_reference, "paid_on": body.paid_on.isoformat(), "payer_bank": body.payer_bank,
+                 "item": describe(payment), "amount_paisa": amount},
     )
     db.commit()
     return payment
@@ -119,17 +129,31 @@ def _locked_for_review(db: Session, payment_id: uuid.UUID) -> Payment:
     return payment
 
 
-def approve(db: Session, payment_id: uuid.UUID, admin: str, note: str | None = None) -> datetime:
-    """Admin confirmed the money arrived: grant one month. Commits. Returns the new period end."""
+def describe(payment: Payment) -> str:
+    """e.g. 'Pro plan (1 month)' or '200 extra minutes'."""
+    if payment.purpose == PaymentPurpose.MINUTES:
+        return f"{payment.minutes:,} extra minutes"
+    return f"{plans.PLAN_NAMES[payment.plan]} plan (1 month)"
+
+
+def approve(db: Session, payment_id: uuid.UUID, admin: str, note: str | None = None) -> datetime | None:
+    """Admin confirmed the money arrived: grant the plan month or the minutes. Commits.
+    Returns the plan's new period end (None for minutes)."""
     payment = _locked_for_review(db, payment_id)
-    end = grant_month(db, payment, actor="ADMIN", actor_label=admin)
+    if payment.purpose == PaymentPurpose.MINUTES:
+        payment.status = PaymentStatus.SUCCEEDED
+        payment.failure_reason = None
+        minutes_service.add_purchase(db, payment)
+        end = None
+        message = f"We received your payment (ref {payment.transaction_reference}). {payment.minutes:,} extra minutes were added."
+    else:
+        end = grant_month(db, payment, actor="ADMIN", actor_label=admin)
+        name = plans.PLAN_NAMES[payment.plan]
+        message = f"We received your payment (ref {payment.transaction_reference}). Your {name} plan is paid until {end:%d %b %Y}."
     payment.reviewed_by, payment.reviewed_at, payment.review_note = admin, now_utc(), note
     audit.record(db, payment.business_id, "bank_transfer_approved", actor="ADMIN", actor_label=admin, payment_id=payment.id,
-                 details={"note": note} if note else {})
-    notify_owners(
-        db, payment.business_id, "Bank transfer confirmed",
-        f"We received your payment (ref {payment.transaction_reference}). Pro is active until {end:%d %b %Y}.",
-    )
+                 details={"note": note, "item": describe(payment)} if note else {"item": describe(payment)})
+    notify_owners(db, payment.business_id, "Bank transfer confirmed", message)
     db.commit()
     return end
 

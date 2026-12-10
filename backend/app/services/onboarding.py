@@ -24,6 +24,7 @@ from app.models import Business, BusinessHours, BusinessMembership, EmailToken, 
 from app.services.auth import AuthContext, _usable_membership, open_session
 from app.services.business import default_receptionist_config
 from app.services.common import now_utc
+from app.services.minutes import grant_trial
 
 MAX_PASSWORD_LENGTH = 1024  # same as LoginIn, so every password created can sign in
 EMAIL = re.compile(r"^\S+@\S+\.\S+$")  # same rule as app/schemas/common.py
@@ -94,6 +95,7 @@ def create_business_with_owner(
     db.flush()  # users.email unique constraint fires here
     membership = BusinessMembership(business_id=business.id, user_id=user.id, role=UserRole.OWNER)
     db.add(membership)
+    grant_trial(db, business.id)  # one-time free AI minutes
     db.flush()
     return business, user, membership
 

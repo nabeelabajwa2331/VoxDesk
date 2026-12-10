@@ -1,5 +1,6 @@
 export type Role = 'OWNER' | 'RECEPTIONIST' | 'STAFF';
-export type Plan = 'FREE' | 'PRO';
+export type Plan = 'FREE' | 'STARTER' | 'PRO' | 'PROFESSIONAL';
+export type PaidPlan = Exclude<Plan, 'FREE'>;
 
 export type AppointmentStatus = 'PENDING' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED' | 'NO_SHOW';
 export type BookingSource = 'AI_CALL' | 'RECEPTION' | 'ONLINE' | 'OWNER';
@@ -327,6 +328,8 @@ export interface TestCall {
   callId: string;
   url: string;
   token: string;
+  /** Out of minutes: the AI only takes a message and ends the call within a minute. */
+  messageOnly?: boolean;
 }
 
 export type IntegrationStatus = 'CONNECTED' | 'DISCONNECTED' | 'ERROR';
@@ -365,6 +368,8 @@ export type SubscriptionStatus = 'NONE' | 'ACTIVE' | 'TRIALING' | 'PAST_DUE' | '
 
 export type PaymentMethod = 'SAFEPAY_CARD' | 'SAFEPAY_RECURRING' | 'BANK_TRANSFER';
 export type PaymentStatus = 'CREATED' | 'PENDING_REVIEW' | 'SUCCEEDED' | 'FAILED' | 'REJECTED' | 'EXPIRED';
+/** What a payment buys: a month of a plan, or extra AI minutes (kept until used). */
+export type PaymentPurpose = 'PLAN' | 'MINUTES';
 
 /** One payment attempt. Amounts are in rupees (PKR). */
 export interface Payment {
@@ -373,6 +378,9 @@ export interface Payment {
   status: PaymentStatus;
   amount: number;
   currency: string;
+  purpose: PaymentPurpose;
+  plan?: PaidPlan;
+  minutes?: number;
   periodStart?: string;
   periodEnd?: string;
   transactionReference?: string;
@@ -383,8 +391,23 @@ export interface Payment {
   createdAt: string;
 }
 
+/** AI receptionist minutes, whole minutes. Plan minutes reset each period; extra minutes never expire. */
+export interface MinutesBalance {
+  /** The plan whose monthly minutes apply now. */
+  plan: Plan;
+  included: number;
+  used: number;
+  planLeft: number;
+  extraLeft: number;
+  remaining: number;
+  periodStart?: string;
+  periodEnd?: string;
+  /** Out of minutes: the AI only takes messages. */
+  messageOnly: boolean;
+}
+
 /**
- * Billing state as the backend knows it. Pro is granted only by a payment the provider
+ * Billing state as the backend knows it. A plan is granted only by a payment the provider
  * confirmed server-side or a bank transfer the VoxDesk team verified; the frontend never sets the plan.
  */
 export interface Subscription {
@@ -398,6 +421,27 @@ export interface Subscription {
   autoRenew: boolean;
   /** A bank transfer waiting to be verified. */
   pendingPayment?: Payment;
+  /** A different plan already paid for, starting when the current period ends. */
+  nextPlan?: PaidPlan;
+  minutes: MinutesBalance;
+}
+
+export interface PlanOption {
+  plan: PaidPlan;
+  name: string;
+  minutes: number;
+  /** Rupees a month. */
+  price: number;
+}
+
+/** Plans and prices, set on the server. */
+export interface Plans {
+  plans: PlanOption[];
+  extraMinutePrice: number;
+  minExtraMinutes: number;
+  maxExtraMinutes: number;
+  trialMinutes: number;
+  currency: string;
 }
 
 export interface BankDetails {
@@ -405,13 +449,16 @@ export interface BankDetails {
   bankName: string;
   iban?: string;
   accountNumber?: string;
-  amount: number;
   currency: string;
   /** Code to quote in the transfer description. */
   reference: string;
 }
 
 export interface BankTransferInput {
+  /** What the transfer pays for; the amount due is worked out on the server. */
+  purpose: PaymentPurpose;
+  plan?: PaidPlan;
+  minutes?: number;
   transactionReference: string;
   paidOn: string;
   payerName: string;

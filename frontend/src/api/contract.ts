@@ -5,6 +5,8 @@ import type {
   Appointment,
   AppointmentStatus,
   BankDetails,
+  PaidPlan,
+  Plans,
   BankTransferInput,
   Business,
   Call,
@@ -215,10 +217,11 @@ export interface VoxDeskApi {
   };
   billing: {
     subscription(): Promise<Subscription>;
+    plans(): Promise<Plans>;
     /** Newest first. */
     payments(): Promise<Payment[]>;
     /** Starts a Safepay card payment on the backend and returns the hosted checkout URL. */
-    createCheckout(input: { plan: 'PRO'; method?: 'SAFEPAY_CARD' | 'SAFEPAY_RECURRING'; returnPath: string }): Promise<{ url: string }>;
+    createCheckout(input: { plan: PaidPlan; method?: 'SAFEPAY_CARD' | 'SAFEPAY_RECURRING'; returnPath: string }): Promise<{ url: string }>;
     /** Legacy Stripe Customer Portal; no longer used by the app. */
     createPortal(returnPath: string): Promise<{ url: string }>;
     bankDetails(): Promise<BankDetails>;

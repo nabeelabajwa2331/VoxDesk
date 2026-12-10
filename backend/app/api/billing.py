@@ -12,13 +12,15 @@ from app.schemas.billing import (
     BankTransferIn,
     CheckoutIn,
     PaymentOut,
+    PlanOptionOut,
+    PlansOut,
     PortalIn,
     RedirectOut,
     SubscriptionOut,
 )
 from app.services import billing  # legacy Stripe integration (inactive; removed after Safepay is tested)
 from app.services.auth import AuthContext
-from app.services.payments import bank_transfer, checkout, entitlement
+from app.services.payments import bank_transfer, checkout, entitlement, plans
 
 router = APIRouter(prefix="/billing", tags=["billing"])
 
@@ -29,6 +31,21 @@ owner_only = require_roles(UserRole.OWNER)
 @router.get("/subscription", response_model=SubscriptionOut)
 def get_subscription(ctx: AuthContext = Depends(owner_only), db: Session = Depends(get_db)) -> SubscriptionOut:
     return entitlement.subscription_out(db, ctx.business_id)
+
+
+@router.get("/plans", response_model=PlansOut)
+def get_plans(ctx: AuthContext = Depends(owner_only)) -> PlansOut:
+    """Plans and extra-minute price (set on the server), for the plan picker."""
+    return PlansOut(
+        plans=[
+            PlanOptionOut(plan=p, name=plans.PLAN_NAMES[p], minutes=plans.PLAN_MINUTES[p], price=plans.plan_price_paisa(p) / 100)
+            for p in plans.paid_plans()
+        ],
+        extra_minute_price=plans.extra_minutes_price_paisa(1) / 100,
+        min_extra_minutes=plans.MIN_EXTRA_MINUTES,
+        max_extra_minutes=plans.MAX_EXTRA_MINUTES,
+        trial_minutes=plans.TRIAL_MINUTES,
+    )
 
 
 @router.get("/payments", response_model=list[PaymentOut])

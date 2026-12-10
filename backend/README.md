@@ -91,14 +91,14 @@ Every route in `frontend/src/api/http.ts` is implemented; see http://localhost:8
 
 | Area | Code | Notes |
 | --- | --- | --- |
-| Staff, services, customers | `app/services/{staff,catalog,customers}.py` | Editing services needs the Pro plan (402). Customer phones are stored as E.164, unique per business. STAFF see only their own customers, without contact details or prices. |
+| Staff, services, customers | `app/services/{staff,catalog,customers}.py` | Editing services needs a paid plan (402). Customer phones are stored as E.164, unique per business. STAFF see only their own customers, without contact details or prices. |
 | Availability and booking | `app/services/{availability,booking}.py` | 15-minute grid in the business time zone; hours minus breaks, time off and bookings. The `ex_appointments_staff_no_overlap` constraint backs this up under concurrency (409 `SLOT_UNAVAILABLE`). Create/reschedule are idempotent per `Idempotency-Key`. |
 | Cancellation requests | `app/services/cancellations.py` | Approve cancels the booking; retain obeys the business policy. |
 | Staff portal | `app/services/me.py` | `/me/schedule`, `/me/profile`. |
 | Feed, analytics | `app/services/{feed,analytics}.py` | Booking writes log activity and notify the assigned staff member in-app. |
 | Receptionist | `app/services/receptionist.py`, `app/services/ai_receptionist.py`, `voice_agent/` | Settings and FAQs; `/receptionist/test` is a quick text preview. Voice calls: see "AI receptionist" below. |
 | Integrations | `app/services/integrations.py` | Google Calendar `connect` returns 409 until Google OAuth keys and the sync worker are added. |
-| Billing | `app/services/payments/` | Owners only. Pro is a paid-up period (Rs 4,999 / month); see "Billing" below. The earlier Stripe integration (`app/services/billing.py`, `POST /billing/webhook`, `/billing/portal-session`) is inactive and will be removed once Safepay is tested. |
+| Billing | `app/services/payments/` | Owners only. Starter / Pro / Professional are paid-up months with AI minutes; extra minutes on top; see "Billing" below. The earlier Stripe integration (`app/services/billing.py`, `POST /billing/webhook`, `/billing/portal-session`) is inactive and will be removed once Safepay is tested. |
 
 ## Rules enforced by the database
 
@@ -132,19 +132,29 @@ The frontend contract is `frontend/src/api/contract.ts` and `frontend/src/types/
 
 ## Billing
 
-Pro costs Rs 4,999 a month (`PRO_AMOUNT_PAISA`, set on the server only). A business is Pro while `subscriptions.current_period_end` plus `BILLING_GRACE_DAYS` (default 3) is in the future, so an unpaid period lapses by itself. `app/services/payments/entitlement.py` is the only code that grants Pro, and it does so only for:
+Three monthly plans, each with AI receptionist minutes (prices in paisa in `.env`, set on the server only):
+
+| Plan | Price (default) | AI minutes a month | Setting |
+| --- | --- | --- | --- |
+| Starter | Rs 6,999 | 300 | `STARTER_AMOUNT_PAISA` |
+| Pro | Rs 10,999 | 500 | `PRO_AMOUNT_PAISA` |
+| Professional | Rs 19,999 | 1000 | `PROFESSIONAL_AMOUNT_PAISA` |
+| Extra minutes | Rs 25 each (30 to 5,000 at a time) | never expire | `EXTRA_MINUTE_PAISA` |
+
+Every new business gets 10 free trial minutes once. Any paid plan unlocks the paid features (services and pricing). A business is on its plan while `subscriptions.current_period_end` plus `BILLING_GRACE_DAYS` (default 3) is in the future, so an unpaid period lapses by itself. `app/services/payments/entitlement.py` is the only code that grants a plan, and it does so only for:
 
 - **a bank transfer the platform admin approved** after finding it on the real bank statement, or
 - **a Safepay card payment** confirmed server-side (signed webhook plus re-fetching the payment from Safepay). *Not connected yet: needs a Safepay sandbox account (step B). Until then card checkout answers 503.*
 
-Returning from a payment page never grants anything. Each payment adds one calendar month, starting from the current period end if it hasn't passed (paying early stacks). Every step writes `billing_audit_log` and owners get in-app notifications.
+Returning from a payment page never grants anything. Each plan payment adds one calendar month, starting from the current period end if it hasn't passed (paying early stacks; a different plan starts when the current month ends). Every step writes `billing_audit_log` and owners get in-app notifications.
 
 | Route (owner only) | |
 | --- | --- |
-| `GET /api/billing/subscription` | Plan, paid-until date, method, any transfer under review |
+| `GET /api/billing/subscription` | Plan, paid-until date, method, any transfer under review, AI minutes left |
+| `GET /api/billing/plans` | Plans, minutes and prices, and the extra-minute price |
 | `GET /api/billing/payments` | Payment history |
-| `GET /api/billing/bank-details` | Account details from `BANK_*`, the amount, and a `VDX-…` reference to quote; 503 until `BANK_ACCOUNT_TITLE` and an IBAN or account number are set |
-| `POST /api/billing/bank-transfers` | Owner reports a transfer (`transactionReference`, `paidOn`, `payerName`, `payerBank`); stays `PENDING_REVIEW`. One open transfer per business; a reference can't be reused unless rejected. The amount is never taken from the client. |
+| `GET /api/billing/bank-details` | Account details from `BANK_*` and a `VDX-…` reference to quote; 503 until `BANK_ACCOUNT_TITLE` and an IBAN or account number are set |
+| `POST /api/billing/bank-transfers` | Owner reports a transfer for a plan month (`purpose: PLAN`, `plan`) or extra minutes (`purpose: MINUTES`, `minutes`), plus `transactionReference`, `paidOn`, `payerName`, `payerBank`; stays `PENDING_REVIEW`. One open transfer per business; a reference can't be reused unless rejected. The amount is never taken from the client. |
 | `POST /api/billing/checkout-session` | Safepay card checkout (step B) |
 
 **Reviewing bank transfers** (check each one against the bank statement first; screenshots are not proof):
@@ -163,13 +173,35 @@ Approve and reject show the payment and ask for confirmation (`--yes` skips it i
 .venv\Scripts\python -m app.cli billing daily
 ```
 
+### AI minutes
+
+Each call is charged once when it ends, per second: the plan's monthly minutes first, then extra minutes (`app/services/minutes.py`). Calls count in the period they end in. Plan minutes reset each paid month; extra minutes (trial, purchases, admin adjustments in `minute_grants`) never expire. Test calls use minutes like real calls.
+
+- The test-call token carries how long the AI may talk (`allowed_seconds`) and whether it is out of minutes (`message_only`). When minutes run out, mid-call or before it starts, the AI only takes a message and hangs up about a minute later; seconds beyond the balance are recorded as `unbilled_seconds` and never make it negative.
+- Owners get an in-app notification when plan minutes drop to 20% and when everything is used up.
+
+```powershell
+.venv\Scripts\python -m app.cli minutes show <business-id>
+.venv\Scripts\python -m app.cli minutes grant <business-id> 30 --admin "Your name" --reason "Call dropped"   # negative takes minutes back
+.venv\Scripts\python -m app.cli usage report --month 2026-12   # minutes, income and estimated AI cost per business
+```
+
+### Going live: paying the AI providers
+
+The app can't top up provider credit by itself. Before real salons pay, put each provider account on pay-as-you-go with a card, set a monthly spending alert, and compare their bills with `usage report` (its cost uses `COST_PER_MINUTE_PAISA`, about Rs 9 a minute at list prices):
+
+- **Deepgram** (speech to text): add a card under Billing; new accounts get free credit first.
+- **Azure Speech** (voice): the free F0 tier gives 500,000 characters a month (roughly 1,000+ call minutes); switch the resource to Standard S0 when you need more.
+- **Google AI Studio** (Gemini): enable billing on the project for the paid tier (much faster replies, no 20-requests-a-day limit).
+- **LiveKit Cloud**: the free Build plan covers 1,000 agent minutes a month; move to Ship for more and for more calls at once.
+
 ## AI receptionist
 
-A LiveKit Agents worker answers calls: Deepgram (speech to text) → Gemini or OpenAI (language model and tools; `LLM_PROVIDER`, Gemini by default) → ElevenLabs (voice). Its tools are in `app/services/ai_receptionist.py` and reuse the dashboard's booking code, so the AI can't book a slot the database wouldn't allow and only sees its own salon. Everything it does is recorded with source `AI_CALL` and actor `AI`; each conversation is saved in `calls` (transcript, outcome, usage).
+A LiveKit Agents worker answers calls: Deepgram (speech to text) → Gemini or OpenAI (language model and tools; `LLM_PROVIDER`, Gemini by default) → Azure Speech or ElevenLabs (voice; `TTS_PROVIDER`, Azure by default, Urdu voice `ur-PK-UzmaNeural`). Its tools are in `app/services/ai_receptionist.py` and reuse the dashboard's booking code, so the AI can't book a slot the database wouldn't allow and only sees its own salon. Everything it does is recorded with source `AI_CALL` and actor `AI`; each conversation is saved in `calls` (transcript, outcome, usage).
 
 Today calls come from the browser: Receptionist page → **Start test call** (`POST /api/receptionist/test-call` creates the call and a LiveKit token limited to that one room; the agent is dispatched with the call id in the signed token). Phone numbers (SIP) come next.
 
-1. Fill in the "AI receptionist" block of `.env` (LiveKit Cloud project keys, Deepgram, Google AI Studio or OpenAI, ElevenLabs).
+1. Fill in the "AI receptionist" block of `.env` (LiveKit Cloud project keys, Deepgram, Google AI Studio or OpenAI, Azure Speech or ElevenLabs). For Azure: portal.azure.com → Create a resource → Speech → pricing tier Free F0; copy Key 1 and the region into `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION`.
 2. Run the worker next to the API:
 
    ```powershell

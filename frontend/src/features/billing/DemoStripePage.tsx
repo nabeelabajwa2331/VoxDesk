@@ -45,7 +45,7 @@ export function DemoStripePage() {
         <section className="flex flex-col gap-5 rounded-lg border border-line bg-raised p-6">
           <Banner tone="warning">Demo only. This is not Safepay, and no card is charged.</Banner>
           <div>
-            <h1 className="type-heading-md">Checkout: VoxDesk Pro, Rs 4,999 for one month</h1>
+            <h1 className="type-heading-md">Checkout: one month of a VoxDesk plan</h1>
             <p className="mt-1 text-ink-muted">In production this is Safepay’s secure payment page, where the owner enters their card.</p>
           </div>
           {error !== undefined && <Banner tone="danger">{errorMessage(error)}</Banner>}
